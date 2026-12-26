@@ -901,9 +901,10 @@ function buildTrack() {
     } else if (localI >= 72 && localI < 114) {
       curve = Math.sin(((localI - 72) / 42) * Math.PI) * (biomeA % 2 === 0 ? -1.25 : 1.42);
     }
-    // Smooth coastal elevation wave that flattens smoothly onto causeway
+    // Strictly periodic C1-continuous coastal elevation wave across TOTAL_SEGS (zero 639->0 seam!)
     const flatWeight = 1.0 - vis.pinkRoad;
-    const hill = Math.sin(i * 0.048) * 260 * flatWeight;
+    const trackTheta = (i / TOTAL_SEGS) * Math.PI * 2;
+    const hill = (Math.sin(trackTheta * 5) * 195 + Math.sin(trackTheta * 2) * 65) * flatWeight;
 
     const props = [];
     let hasPalmShadow = false;
@@ -1086,12 +1087,25 @@ const defaultPosZ = initPosSeg !== null
   ? (((initPosSeg % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS) * SEG_LEN
   : initBiome * SEGS_PER_BIOME * SEG_LEN + 24 * SEG_LEN;
 
+const PLAYER_Z_OFFSET = 1050; // World Z ahead of camera where player car sits on the road
+const CAR_LEN_Z = 480;        // Longitudinal collision box length (Z units)
+const MIN_LAT_DIST = 0.56;    // Minimum lateral center-to-center distance (normalized road X)
+
+function signedWrapDist(a, b, len) {
+  let d = (a - b) % len;
+  if (d > len * 0.5) d -= len;
+  if (d < -len * 0.5) d += len;
+  return d;
+}
+
 const state = {
   posZ: defaultPosZ,
   playerX: 0.0,
   targetX: 0.0,
   steerTilt: 0.0,
+  baseSpeed: 6200,
   speed: 6200,
+  bumpShake: 0.0,
   km: 12.0,
   timeFloat: initTime,
   timeSpeed: 1 / 120,
@@ -1494,48 +1508,54 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
   for (let n = 0; n < DRAW_DIST; n++) {
     const idx = (baseIdx + n) % TOTAL_SEGS;
     const seg = segments[idx];
+    const nextSeg = segments[(idx + 1) % TOTAL_SEGS];
     const looped = idx < baseIdx;
     const camZ = state.posZ - (looped ? trackLen : 0);
     const v = seg.vis;
+    const nextV = nextSeg.vis;
 
-    const project = (pt, camX) => {
+    const project = (pt, camX, widthMult) => {
       const dz = Math.max(10, pt.world.z - camZ);
       const scale = CAMERA_DEPTH / dz;
       pt.screen.scale = scale;
-      pt.screen.x = Math.round(W * 0.5 + scale * (pt.world.x - camX) * W * 0.5);
-      pt.screen.y = Math.round(horizonPx - scale * (pt.world.y - (playerY + CAMERA_H)) * H * 0.46);
-      pt.screen.w = Math.round(scale * ROAD_W * v.roadWidthMult * W * 0.5);
+      pt.screen.x = W * 0.5 + scale * (pt.world.x - camX) * W * 0.5;
+      pt.screen.y = horizonPx - scale * (pt.world.y - (playerY + CAMERA_H)) * H * 0.46;
+      pt.screen.w = scale * ROAD_W * widthMult * W * 0.5;
     };
 
-    project(seg.p1, state.playerX * ROAD_W - x);
-    project(seg.p2, state.playerX * ROAD_W - x - dx);
+    project(seg.p1, state.playerX * ROAD_W - x, v.roadWidthMult);
+    project(seg.p2, state.playerX * ROAD_W - x - dx, nextV.roadWidthMult);
 
     x += dx;
     dx += seg.curve;
 
-    if (seg.p1.screen.y <= seg.p2.screen.y || seg.p2.screen.y >= maxY) continue;
+    // Always record clipY and collect sprites for every in-front segment (n >= 1) BEFORE
+    // road-polygon culling so sprites never blink on/off on sub-pixel slices or hill crests!
     seg.clipY = maxY;
-    visibleSegs.push({ seg, n });
+    if (n >= 1 && (seg.p1.world.z - camZ) > 15) {
+      visibleSegs.push({ seg, n });
+    }
+
+    if (seg.p1.screen.y <= seg.p2.screen.y || seg.p2.screen.y >= maxY) continue;
 
     const alt = Math.floor(seg.index / 2) % 2 === 0;
-    const y1 = seg.p1.screen.y, y2 = seg.p2.screen.y;
+    const y1Raw = Math.min(seg.p1.screen.y, maxY);
+    const y1 = y1Raw + 0.6;
+    const y2 = seg.p2.screen.y;
     const x1 = seg.p1.screen.x, x2 = seg.p2.screen.x;
     const w1 = seg.p1.screen.w, w2 = seg.p2.screen.w;
     const rt = ts.roadTint;
 
-    // 1. CONTINUOUS SIDE GROUND (Tapered Shoreline + Soft Alpha — ZERO Hard Horizontal Cut!)
+    // 1. CONTINUOUS SIDE GROUND (Smooth Shoreline Expansion — Zero 0.96 Pop!)
     if (v.leftLandAlpha > 0.015 && v.leftLandExtent > 0.01) {
       const lgCol = alt ? v.leftGroundA : v.leftGroundB;
       const effAlpha = clamp(v.leftLandAlpha * 1.25, 0, 1);
-      const fullLeft = v.leftLandExtent >= 0.96;
-      const span1 = fullLeft ? x1 : Math.min(x1, w1 * (1.08 + v.leftLandExtent * 5.2));
-      const span2 = fullLeft ? x2 : Math.min(x2, w2 * (1.08 + v.leftLandExtent * 5.2));
-      const ox1 = fullLeft ? 0 : Math.max(0, x1 - span1);
-      const ox2 = fullLeft ? 0 : Math.max(0, x2 - span2);
+      const leftSpanMult = 1.08 + Math.pow(v.leftLandExtent, 1.3) * 5.2 + smoothstep(0.85, 1.0, v.leftLandExtent) * 45.0;
+      const ox1 = v.leftLandExtent >= 0.999 ? 0 : Math.max(0, x1 - w1 * leftSpanMult);
+      const ox2 = v.leftLandExtent >= 0.999 ? 0 : Math.max(0, x2 - w2 * leftSpanMult);
 
       fillPoly4(ctx, ox1, y1, x1 - w1 * 1.06, x2 - w2 * 1.06, y2, ox2, rgbStr(lgCol, rt, effAlpha));
 
-      // Turquoise pool shimmer & white rim when poolShimmer > 0
       if (v.poolShimmer > 0.05) {
         if (alt) {
           fillPoly4(ctx, x1 - w1 * 1.95, y1, x1 - w1 * 1.32, x2 - w2 * 1.32, y2, x2 - w2 * 1.95,
@@ -1545,42 +1565,43 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
                   rgbStr(v.leftBorder, rt, v.poolShimmer * effAlpha));
       }
 
-      // Soft white coastal surf foam & sandy seawall along shoreline edge whenever land meets open ocean!
-      if (!fullLeft && ox1 > 0) {
+      const foamFadeL = 1.0 - smoothstep(0.86, 0.99, v.leftLandExtent);
+      if (foamFadeL > 0.01 && ox1 > 0) {
         const foamW1 = Math.max(2, w1 * 0.16), foamW2 = Math.max(2, w2 * 0.16);
         fillPoly4(ctx, ox1 - foamW1, y1, ox1 + foamW1 * 0.3, ox2 + foamW2 * 0.3, y2, ox2 - foamW2,
-                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha));
+                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha * foamFadeL));
       }
     }
 
     if (v.rightLandAlpha > 0.015 && v.rightLandExtent > 0.01) {
       const rgCol = alt ? v.rightGroundA : v.rightGroundB;
       const effAlpha = clamp(v.rightLandAlpha * 1.25, 0, 1);
-      const fullRight = v.rightLandExtent >= 0.96;
-      const ox1 = fullRight ? W : Math.min(W, x1 + w1 * (1.08 + v.rightLandExtent * 5.2));
-      const ox2 = fullRight ? W : Math.min(W, x2 + w2 * (1.08 + v.rightLandExtent * 5.2));
+      const rightSpanMult = 1.08 + Math.pow(v.rightLandExtent, 1.3) * 5.2 + smoothstep(0.85, 1.0, v.rightLandExtent) * 45.0;
+      const ox1 = v.rightLandExtent >= 0.999 ? W : Math.min(W, x1 + w1 * rightSpanMult);
+      const ox2 = v.rightLandExtent >= 0.999 ? W : Math.min(W, x2 + w2 * rightSpanMult);
 
       fillPoly4(ctx, x1 + w1 * 1.06, y1, ox1, ox2, y2, x2 + w2 * 1.06, rgbStr(rgCol, rt, effAlpha));
 
-      // Shoreline surf foam edge when right land emerges from / recedes into ocean
-      if (!fullRight && ox1 < W) {
+      const foamFadeR = 1.0 - smoothstep(0.86, 0.99, v.rightLandExtent);
+      if (foamFadeR > 0.01 && ox1 < W) {
         const foamW1 = Math.max(2, w1 * 0.16), foamW2 = Math.max(2, w2 * 0.16);
         fillPoly4(ctx, ox1 - foamW1 * 0.3, y1, ox1 + foamW1, ox2 + foamW2, y2, ox2 - foamW2 * 0.3,
-                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha));
+                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha * foamFadeR));
       }
     }
 
-    // 2. Stepped OutRun Curbs / Parapet Wall (smoothly blended per segment!)
+    // 2. Stepped OutRun Curbs / Parapet Wall (draw side strips only so curb color never bleeds onto asphalt!)
     const curbCol = alt ? v.curbA : v.curbB;
     const curbW1 = w1 * 1.10, curbW2 = w2 * 1.10;
-    fillQuad(ctx, x1, y1, curbW1, x2, y2, curbW2, rgbStr(curbCol, rt));
+    fillPoly4(ctx, x1 - curbW1, y1, x1 - w1 * 0.98, x2 - w2 * 0.98, y2, x2 - curbW2, rgbStr(curbCol, rt));
+    fillPoly4(ctx, x1 + w1 * 0.98, y1, x1 + curbW1, x2 + curbW2, y2, x2 + w2 * 0.98, rgbStr(curbCol, rt));
 
     const railCol = alt ? v.rightBorder : [v.rightBorder[0] * 0.9, v.rightBorder[1] * 0.9, v.rightBorder[2] * 0.92];
     const rH1 = w1 * 0.055, rH2 = w2 * 0.055;
     fillPoly4(ctx, x1 - curbW1 - w1 * 0.05, y1 - rH1, x1 - curbW1, x2 - curbW2, y2 - rH2, x2 - curbW2 - w2 * 0.05, rgbStr(railCol, rt));
     fillPoly4(ctx, x1 + curbW1, y1 - rH1, x1 + curbW1 + w1 * 0.05, x2 + curbW2 + w2 * 0.05, y2 - rH2, x2 + curbW2, rgbStr(railCol, rt));
 
-    // 3. Road Surface (smoothly interpolated from Pink Causeway -> Slate Asphalt!)
+    // 3. Road Surface
     const roadCol = alt ? v.roadLight : v.roadDark;
     fillQuad(ctx, x1, y1, w1, x2, y2, w2, rgbStr(roadCol, rt));
 
@@ -1598,14 +1619,16 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
     fillPoly4(ctx, x1 - csGap1 - csW1, y1, x1 - csGap1 + csW1, x2 - csGap2 + csW2, y2, x2 - csGap2 - csW2, rgbStr(v.stripe, rt, 0.95));
     fillPoly4(ctx, x1 + csGap1 - csW1, y1, x1 + csGap1 + csW1, x2 + csGap2 + csW2, y2, x2 + csGap2 - csW2, rgbStr(v.stripe, rt, 0.95));
 
-    // 5. Sweeping Fanned Palm-Frond Shadows
-    if (seg.hasPalmShadow && ts.shadowAlpha > 0.03 && n < 55 && (y1 - y2) > 1.5) {
+    // 5. Sweeping Fanned Palm-Frond Shadows (smooth distance & slice fade)
+    const sliceH = y1 - y2;
+    if (seg.hasPalmShadow && ts.shadowAlpha > 0.03 && n < 55 && sliceH > 1.2) {
+      const shFade = smoothstep(1.2, 3.0, sliceH) * (1.0 - smoothstep(42, 55, n));
       const shCol = v.pinkRoad > 0.5
-        ? `rgba(104, 48, 98, ${(ts.shadowAlpha * 0.72).toFixed(3)})`
-        : `rgba(10, 18, 42, ${(ts.shadowAlpha * 0.88).toFixed(3)})`;
+        ? `rgba(104, 48, 98, ${(ts.shadowAlpha * 0.72 * shFade).toFixed(3)})`
+        : `rgba(10, 18, 42, ${(ts.shadowAlpha * 0.88 * shFade).toFixed(3)})`;
       ctx.save();
       ctx.fillStyle = shCol;
-      const shH = Math.max(4, (y1 - y2) * 1.4);
+      const shH = Math.max(4, sliceH * 1.4);
       fillPoly4(ctx, x1 + w1 * 0.95, y1, x1 + w1 * 0.72, x2 - w2 * 0.18, y2, x2 - w2 * 0.34, shCol);
       const fcx = lerp(x1, x2, 0.55) - w1 * 0.26;
       const fcy = lerp(y1, y2, 0.55);
@@ -1619,31 +1642,40 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
       ctx.restore();
     }
 
-    // 6. Streetlamp Poles
-    for (const pr of seg.props) {
-      if (pr.type === "lamp") {
-        const px = x1 + pr.offset * w1;
-        const poleH = w1 * 0.52;
-        const poleW = Math.max(1.2, w1 * 0.016);
-        if (poleH > 4) {
-          ctx.fillStyle = rgbStr([180, 192, 212], rt);
-          ctx.fillRect(px - poleW * 0.5, y1 - poleH, poleW, poleH);
-          const armDir = pr.offset < 0 ? 1 : -1;
-          ctx.fillRect(px, y1 - poleH, armDir * w1 * 0.09, Math.max(1.2, poleW * 0.85));
-          ctx.fillStyle = ts.lampGlow > 0.2 ? "#ffe8a6" : "#dce4f0";
-          ctx.beginPath();
-          ctx.arc(px + armDir * w1 * 0.09, y1 - poleH + 1, Math.max(1.6, poleW * 1.15), 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
-
     maxY = y2;
   }
 
+  // 6. Back-to-front Streetlamp Poles (clipped cleanly to seg.clipY — zero flicker!)
+  const rt = ts.roadTint;
+  for (let i = visibleSegs.length - 1; i >= 0; i--) {
+    const { seg } = visibleSegs[i];
+    const x1 = seg.p1.screen.x, y1 = seg.p1.screen.y, w1 = seg.p1.screen.w;
+    for (const pr of seg.props) {
+      if (pr.type !== "lamp") continue;
+      const poleH = w1 * 0.52;
+      if (poleH <= 4) continue;
+      const topY = y1 - poleH;
+      if (topY >= seg.clipY) continue;
+      const drawH = Math.min(y1, seg.clipY) - topY;
+      if (drawH <= 1) continue;
+      const px = x1 + pr.offset * w1;
+      const poleW = Math.max(1.2, w1 * 0.016);
+      ctx.fillStyle = rgbStr([180, 192, 212], rt);
+      ctx.fillRect(px - poleW * 0.5, topY, poleW, drawH);
+      const armDir = pr.offset < 0 ? 1 : -1;
+      ctx.fillRect(px, topY, armDir * w1 * 0.09, Math.max(1.2, poleW * 0.85));
+      ctx.fillStyle = ts.lampGlow > 0.2 ? "#ffe8a6" : "#dce4f0";
+      ctx.beginPath();
+      ctx.arc(px + armDir * w1 * 0.09, topY + 1, Math.max(1.6, poleW * 1.15), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
   // 7. Player Car Contact Shadow & Wet Crimson Taillight Road Reflection
-  const carCenterX = W * 0.5 + state.steerTilt * 14;
-  const carBaseY = H - 118 + Math.sin(state.elapsed * 16.0) * 1.4;
+  const shakeX = state.bumpShake > 0.01 ? Math.sin(state.elapsed * 78) * state.bumpShake * 4.5 : 0;
+  const shakeY = state.bumpShake > 0.01 ? Math.cos(state.elapsed * 64) * state.bumpShake * 2.2 : 0;
+  const carCenterX = W * 0.5 + state.steerTilt * 14 + shakeX;
+  const carBaseY = H - 118 + Math.sin(state.elapsed * 16.0) * 1.4 + shakeY;
   const carW = W * 0.52;
 
   ctx.save();
@@ -1680,6 +1712,12 @@ function renderFrame(dt) {
   const trackLen = TOTAL_SEGS * SEG_LEN;
   if (!lockMode) {
     state.elapsed += dt;
+    state.bumpShake = Math.max(0, state.bumpShake - dt * 4.2);
+
+    // Smoothly accelerate back to cruise speed after yielding behind an NPC
+    state.speed = lerp(state.speed, state.baseSpeed, clamp(dt * 2.6, 0, 1));
+
+    const prevPlayerZ = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
     state.posZ = (state.posZ + state.speed * dt) % trackLen;
     state.km += (state.speed * dt) / 18000;
     state.timeFloat = (state.timeFloat + state.timeSpeed * dt) % TIME_SLOTS.length;
@@ -1692,23 +1730,95 @@ function renderFrame(dt) {
       document.getElementById("bottomHint").classList.remove("steering");
       document.getElementById("cruiseTag").textContent = "AUTO CRUISE";
     }
+
+    // Advance NPC traffic cars
+    for (const tc of traffic) {
+      tc.z = (tc.z + tc.speed * dt) % trackLen;
+    }
+
+    const curPlayerZ = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
+
+    // AUTO CRUISE: Intelligent look-ahead lane-change overtaking (zero tailgating / zero clipping!)
     if (!state.manualSteer) {
-      state.targetX = Math.sin(state.elapsed * 0.42) * 0.14;
+      let desiredX = Math.sin(state.elapsed * 0.42) * 0.14;
+      let closestThreat = null;
+      let closestRelZ = Infinity;
+
+      for (const tc of traffic) {
+        const relZ = signedWrapDist(tc.z, curPlayerZ, trackLen);
+        if (relZ > -450 && relZ < 6800) {
+          if (Math.abs(desiredX - tc.offset) < MIN_LAT_DIST + 0.26 || Math.abs(state.playerX - tc.offset) < MIN_LAT_DIST + 0.22) {
+            if (relZ < closestRelZ) {
+              closestRelZ = relZ;
+              closestThreat = tc;
+            }
+          }
+        }
+      }
+
+      if (closestThreat) {
+        // Choose the more open side of the road to overtake cleanly
+        const preferLeft = closestThreat.offset >= 0;
+        const leftLane = clamp(closestThreat.offset - (MIN_LAT_DIST + 0.26), -0.74, 0.74);
+        const rightLane = clamp(closestThreat.offset + (MIN_LAT_DIST + 0.26), -0.74, 0.74);
+        let passX = preferLeft ? leftLane : rightLane;
+        // If chosen lane doesn't give full clearance (e.g. near road edge), pick the opposite side
+        if (Math.abs(passX - closestThreat.offset) < MIN_LAT_DIST + 0.12) {
+          passX = preferLeft ? rightLane : leftLane;
+        }
+        const urgency = closestRelZ <= 2600 ? 1.0 : smoothstep(6800, 2600, closestRelZ);
+        desiredX = lerp(desiredX, passX, urgency);
+      }
+      state.targetX = clamp(desiredX, -0.76, 0.76);
     }
 
     const prevX = state.playerX;
     state.playerX = lerp(state.playerX, state.targetX, clamp(dt * 6.5, 0, 1));
-    state.steerTilt = lerp(state.steerTilt, clamp((state.playerX - prevX) * 45, -1, 1), clamp(dt * 8, 0, 1));
 
+    // HARD ANTI-CRUSH COLLISION SEPARATION (Manual & Auto: never overlap or run over NPC!)
+    let resolvedPlayerZ = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
     for (const tc of traffic) {
-      tc.z = (tc.z + tc.speed * dt) % trackLen;
+      const relZ = signedWrapDist(tc.z, resolvedPlayerZ, trackLen);
+      const prevRelZ = signedWrapDist(tc.z, prevPlayerZ, trackLen);
+      const dx = state.playerX - tc.offset;
+      const absDx = Math.abs(dx);
+
+      if (Math.abs(relZ) < CAR_LEN_Z && absDx < MIN_LAT_DIST) {
+        const pushDir = Math.abs(dx) > 0.04 ? (dx > 0 ? 1 : -1) : (tc.offset >= 0 ? -1 : 1);
+
+        if (relZ >= 0 && (prevRelZ >= CAR_LEN_Z * 0.65 || relZ > CAR_LEN_Z * 0.40)) {
+          // Rear-end approach: hard Z clamp behind NPC + smooth speed match + gentle lateral nudge
+          state.posZ = ((tc.z - CAR_LEN_Z - PLAYER_Z_OFFSET) % trackLen + trackLen) % trackLen;
+          resolvedPlayerZ = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
+          state.speed = Math.min(state.speed, tc.speed * 0.92);
+          // Gentle nudge so player can easily steer around
+          state.playerX = clamp(state.playerX + pushDir * 0.015, -0.82, 0.82);
+          state.bumpShake = Math.max(state.bumpShake, 0.95);
+        } else {
+          // Side-by-side contact: hard lateral separation
+          const sepX = clamp(tc.offset + pushDir * MIN_LAT_DIST, -0.82, 0.82);
+          state.playerX = sepX;
+          state.targetX = lerp(state.targetX, sepX, 0.55);
+          // Safety fallback: if clamped at road edge and still overlapping laterally, clamp Z behind NPC
+          if (Math.abs(state.playerX - tc.offset) < MIN_LAT_DIST - 0.01 && relZ >= 0) {
+            state.posZ = ((tc.z - CAR_LEN_Z - PLAYER_Z_OFFSET) % trackLen + trackLen) % trackLen;
+            resolvedPlayerZ = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
+            state.speed = Math.min(state.speed, tc.speed * 0.92);
+          }
+          state.bumpShake = Math.max(state.bumpShake, 0.65);
+        }
+      }
     }
+
+    state.steerTilt = lerp(state.steerTilt, clamp((state.playerX - prevX) * 45, -1, 1), clamp(dt * 8, 0, 1));
   } else {
     state.elapsed = 1.6;
   }
 
   const baseIdx = Math.floor(state.posZ / SEG_LEN) % TOTAL_SEGS;
+  const basePct = (state.posZ % SEG_LEN) / SEG_LEN;
   const curSeg = segments[baseIdx];
+  const nextSeg = segments[(baseIdx + 1) % TOTAL_SEGS];
   state.biomeIndex = curSeg.biomeIdx;
   if (!lockMode) {
     state.skyParallax += curSeg.curve * (state.speed / 6200) * dt * 0.12;
@@ -1717,7 +1827,8 @@ function renderFrame(dt) {
   const ts = sampleTimeState(state.timeFloat);
   const biome = BIOMES[state.biomeIndex];
 
-  document.getElementById("speedVal").textContent = String(Math.round(118 + Math.sin(state.elapsed * 1.4) * 3));
+  const dispSpeed = Math.round((state.speed / state.baseSpeed) * 118 + Math.sin(state.elapsed * 1.4) * 2);
+  document.getElementById("speedVal").textContent = String(Math.max(40, dispSpeed));
   document.getElementById("kmVal").textContent = String(Math.floor(state.km)).padStart(3, "0");
   document.getElementById("timeIcon").textContent = ts.icon;
   document.getElementById("timeLabel").textContent = ts.name;
@@ -1754,22 +1865,26 @@ function renderFrame(dt) {
   gl.uniform1f(gl.getUniformLocation(progAtmos, "uWindowGlow"), ts.windowGlow);
   gl.drawArrays(gl.TRIANGLES, 0, 3);
 
-  // ---- PASS 2A: DUAL HIROSHI NAGAI SKYLINE CROSSFADE + LIT NIGHT WINDOWS ----
+  // ---- PASS 2A: DUAL HIROSHI NAGAI SKYLINE CROSSFADE + SEAMLESS TILED PARALLAX ----
   gl.enable(gl.BLEND);
-  const resortW = curSeg.vis.skylineResortWeight;
+  const resortW = lerp(curSeg.vis.skylineResortWeight, nextSeg.vis.skylineResortWeight, basePct);
   const urbanW = 1.0 - resortW;
+  const skyScale = lerp(curSeg.vis.skylineScale, nextSeg.vis.skylineScale, basePct);
   const drawSkyLayer = (skyKey, winKey, weight, scaleMul, parallaxMul) => {
     if (weight <= 0.01) return;
     const skySp = sprites[skyKey];
     const winSp = sprites[winKey];
     if (!skySp) return;
-    const sw = W * 1.15 * curSeg.vis.skylineScale * scaleMul;
+    const sw = W * 1.15 * skyScale * scaleMul;
     const sh = sw * (skySp.h / skySp.w);
-    const sx = (W - sw) * 0.5 - ((state.skyParallax * parallaxMul) % (W * 0.32));
+    const wrap = (((state.skyParallax * parallaxMul) % sw) + sw) % sw;
     const sy = horizonPx - sh + 5;
-    drawGLSprite(skySp.tex, sx, sy, sw, sh, ts.spriteTint, weight, 0.0, false, false, horizonPx + 8);
-    if (winSp && ts.windowGlow > 0.02) {
-      drawGLSprite(winSp.tex, sx, sy, sw, sh, [1.0, 0.84, 0.48], ts.windowGlow * weight, 1.05 * ts.windowGlow, false, true, horizonPx + 8);
+    for (const sx of [-wrap, -wrap + sw]) {
+      if (sx + sw < 0 || sx > W) continue;
+      drawGLSprite(skySp.tex, sx, sy, sw, sh, ts.spriteTint, weight, 0.0, false, false, horizonPx + 8);
+      if (winSp && ts.windowGlow > 0.02) {
+        drawGLSprite(winSp.tex, sx, sy, sw, sh, [1.0, 0.84, 0.48], ts.windowGlow * weight, 1.05 * ts.windowGlow, false, true, horizonPx + 8);
+      }
     }
   };
   drawSkyLayer("skyline-strip", "skyline-windows", urbanW, 1.0, 90);
@@ -1781,7 +1896,45 @@ function renderFrame(dt) {
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, roadCanvas);
   drawGLSprite(roadTex, 0, 0, W, H, [1, 1, 1], 1.0, 0.0, false, false, H);
 
-  // ---- PASS 2C: BACK-TO-FRONT WEBGL2 SPRITES (19 ASSETS + GATEWAYS) ----
+  // Pre-group traffic cars by segment & depth relative to player car (sub-segment interpolated!)
+  const playerWorldZ = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
+  const aheadTrafficBySeg = new Map();
+  const behindTraffic = [];
+
+  for (const tc of traffic) {
+    const camDz = ((tc.z - state.posZ) % trackLen + trackLen) % trackLen;
+    if (camDz < 140 || camDz >= DRAW_DIST * SEG_LEN) continue;
+    const tcIdx = Math.floor(tc.z / SEG_LEN) % TOTAL_SEGS;
+    const tcPct = (tc.z % SEG_LEN) / SEG_LEN;
+    const relZ = signedWrapDist(tc.z, playerWorldZ, trackLen);
+    if (relZ > 0) {
+      let arr = aheadTrafficBySeg.get(tcIdx);
+      if (!arr) { arr = []; aheadTrafficBySeg.set(tcIdx, arr); }
+      arr.push({ tc, tcPct, camDz });
+    } else {
+      behindTraffic.push({ tc, tcIdx, tcPct, camDz });
+    }
+  }
+
+  const drawTrafficCar = (tc, seg, tcPct, alpha = 1.0) => {
+    const sp = sprites[tc.sprite] || sprites["traffic-car"];
+    if (!sp) return;
+    const sx = lerp(seg.p1.screen.x, seg.p2.screen.x, tcPct);
+    const sy = lerp(seg.p1.screen.y, seg.p2.screen.y, tcPct);
+    const sw = lerp(seg.p1.screen.w, seg.p2.screen.w, tcPct);
+    const tw = sw * 0.52;
+    const th = tw * (sp.h / sp.w);
+    if (tw < 4 || th < 4) return;
+    const tx = sx + tc.offset * sw - tw * 0.5;
+    const ty = sy - th + 2;
+    drawGLSprite(sp.tex, tx, ty, tw, th, ts.spriteTint, alpha, 0.0, false, false, seg.clipY);
+    if (ts.tailGlow > 0.25 && tw > 18) {
+      drawGLGlow(tx + tw * 0.22, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9 * alpha);
+      drawGLGlow(tx + tw * 0.78, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9 * alpha);
+    }
+  };
+
+  // ---- PASS 2C: BACK-TO-FRONT WEBGL2 SPRITES (19 ASSETS + GATEWAYS + AHEAD TRAFFIC) ----
   for (let i = visibleSegs.length - 1; i >= 0; i--) {
     const { seg } = visibleSegs[i];
     const x1 = seg.p1.screen.x;
@@ -1796,8 +1949,10 @@ function renderFrame(dt) {
           const armDir = pr.offset < 0 ? 1 : -1;
           const lx = px + armDir * w1 * 0.09;
           const ly = y1 - w1 * 0.52;
-          const rad = clamp(w1 * 0.19, 6, 68);
-          drawGLGlow(lx, ly, rad, rad, [1.0, 0.82, 0.45], ts.lampGlow * 1.15);
+          if (ly < clipY) {
+            const rad = clamp(w1 * 0.19, 6, 68);
+            drawGLGlow(lx, ly, rad, rad, [1.0, 0.82, 0.45], ts.lampGlow * 1.15);
+          }
         }
         continue;
       }
@@ -1805,14 +1960,12 @@ function renderFrame(dt) {
       if (!sp) continue;
 
       if (pr.centered && pr.type === "bridge-arch") {
-        // Dramatic highway gateway spanning cleanly from left shoulder to right shoulder!
         const targetW = w1 * 2.52 * pr.scale;
         const targetH = targetW * (sp.h / sp.w);
         if (targetW < 8 || targetH < 4) continue;
         const drawX = x1 - targetW * 0.5;
         const drawY = y1 - targetH + targetH * 0.03;
         drawGLSprite(sp.tex, drawX, drawY, targetW, targetH, ts.spriteTint, 1.0, 0.0, false, false, clipY);
-        // Subtle warm amber aviation beacons along top arch at twilight/night
         if (ts.lampGlow > 0.15 && targetW > 40) {
           drawGLGlow(x1, drawY + targetH * 0.16, targetW * 0.08, targetH * 0.12, [1.0, 0.78, 0.35], ts.lampGlow * 1.1);
           drawGLGlow(x1 - targetW * 0.22, drawY + targetH * 0.24, targetW * 0.06, targetH * 0.10, [1.0, 0.78, 0.35], ts.lampGlow * 0.9);
@@ -1844,21 +1997,12 @@ function renderFrame(dt) {
       drawGLSprite(sp.tex, drawX, drawY, targetW, targetH, ts.spriteTint, 1.0, 0.0, pr.flip, false, clipY);
     }
 
-    // Peaceful Multi-Color Traffic Cruise Cars
-    for (const tc of traffic) {
-      const tcIdx = Math.floor(tc.z / SEG_LEN) % TOTAL_SEGS;
-      if (tcIdx === seg.index) {
-        const sp = sprites[tc.sprite] || sprites["traffic-car"];
-        if (!sp) continue;
-        const tw = w1 * 0.52;
-        const th = tw * (sp.h / sp.w);
-        const tx = x1 + tc.offset * w1 - tw * 0.5;
-        const ty = y1 - th + 2;
-        drawGLSprite(sp.tex, tx, ty, tw, th, ts.spriteTint, 1.0, 0.0, false, false, clipY);
-        if (ts.tailGlow > 0.25 && tw > 18) {
-          drawGLGlow(tx + tw * 0.22, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9);
-          drawGLGlow(tx + tw * 0.78, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9);
-        }
+    // Traffic cars AHEAD of the player (strictly behind player car in Z -> drawn before Pass 2D)
+    const segCars = aheadTrafficBySeg.get(seg.index);
+    if (segCars) {
+      segCars.sort((a, b) => b.camDz - a.camDz);
+      for (const item of segCars) {
+        drawTrafficCar(item.tc, seg, item.tcPct, 1.0);
       }
     }
   }
@@ -1884,6 +2028,18 @@ function renderFrame(dt) {
       drawGLGlow(lxR, ly, carW * 0.16, ch * 0.12, [1.0, 0.20, 0.14], ts.tailGlow * 1.45);
       drawGLGlow(lxL, ly, carW * 0.085, ch * 0.045, [1.0, 0.76, 0.46], ts.tailGlow * 1.05);
       drawGLGlow(lxR, ly, carW * 0.085, ch * 0.045, [1.0, 0.76, 0.46], ts.tailGlow * 1.05);
+    }
+  }
+
+  // ---- PASS 2E: OVERTAKEN NPC TRAFFIC CARS (BEHIND PLAYER CAR, CLOSER TO CAMERA) ----
+  if (behindTraffic.length > 0) {
+    behindTraffic.sort((a, b) => b.camDz - a.camDz);
+    for (const item of behindTraffic) {
+      const seg = segments[item.tcIdx];
+      const fade = smoothstep(140, 380, item.camDz);
+      if (fade > 0.02) {
+        drawTrafficCar(item.tc, seg, item.tcPct, fade);
+      }
     }
   }
 
@@ -1939,6 +2095,11 @@ window.__citypop = {
   renderer: gl.getParameter(gl.RENDERER),
   glVersion: gl.getParameter(gl.VERSION),
   state,
+  traffic,
+  PLAYER_Z_OFFSET,
+  CAR_LEN_Z,
+  MIN_LAT_DIST,
+  signedWrapDist,
   STATIONS,
   radio,
   get ready() { return assetsReady; },
