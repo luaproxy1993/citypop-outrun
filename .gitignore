@@ -1,0 +1,21 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# temp / raw generation output
+assets/raw/
+*.tmp
+*.log
+
+# debug & capture scripts
+capture_*.mjs
+test_*.mjs
+verify_*.mjs
+process_assets*.py
+
+# python
+__pycache__/
+*.pyc
+
+# node
+node_modules/

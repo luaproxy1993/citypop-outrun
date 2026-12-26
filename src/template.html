@@ -1,0 +1,1977 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover" />
+<title>CITY POP OUTRUN V3 — 海岸巡航</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: radial-gradient(circle at 50% 20%, #102048 0%, #050814 100%);
+    font-family: "Courier New", "SF Mono", ui-monospace, Menlo, monospace;
+    color: #fff;
+    touch-action: none;
+  }
+  #stage {
+    position: relative;
+    width: 100vw; height: 100vh;
+    margin: 0 auto;
+    overflow: hidden;
+    background: #07132c;
+  }
+  @media (min-aspect-ratio: 72/100) {
+    #stage {
+      width: min(100vw, calc(100vh * 9 / 16));
+      height: 100vh;
+      box-shadow: 0 0 60px rgba(0, 0, 0, 0.72), 0 0 1px rgba(255, 255, 255, 0.18);
+    }
+  }
+  #glCanvas {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+  }
+
+  /* Compact retro-modern HUD */
+  #hud {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    display: flex; flex-direction: column; justify-content: space-between;
+    padding: max(12px, env(safe-area-inset-top)) 12px max(18px, env(safe-area-inset-bottom)) 12px;
+    z-index: 10;
+  }
+  .top-bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: start;
+    gap: 6px;
+  }
+  .stat-col {
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .stat-col.right { align-items: flex-end; text-align: right; }
+  .stat-readout {
+    text-shadow: 0 1px 4px rgba(0,0,0,0.65), 0 0 10px rgba(0,0,0,0.35);
+    line-height: 1.05;
+  }
+  .stat-label {
+    font-size: 9px; letter-spacing: 1.4px; opacity: 0.85; font-weight: 700;
+  }
+  .stat-val {
+    font-size: 16px; letter-spacing: 1px; font-weight: 800;
+  }
+  .pill-btn {
+    pointer-events: auto;
+    cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.34);
+    background: rgba(10, 18, 42, 0.42);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    color: #fff;
+    font-family: inherit;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.5px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    display: inline-flex; align-items: center; gap: 4px;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.5);
+    transition: transform 0.12s ease, background 0.15s ease;
+  }
+  .pill-btn:active { transform: scale(0.94); background: rgba(255,255,255,0.22); }
+
+  /* Center FM Radio Deck */
+  .radio-deck {
+    pointer-events: auto;
+    display: flex; align-items: center; gap: 4px;
+    padding: 5px 8px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.32);
+    background: linear-gradient(180deg, rgba(14, 24, 54, 0.58) 0%, rgba(8, 14, 34, 0.68) 100%);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.28), inset 0 1px 0 rgba(255,255,255,0.16);
+  }
+  .radio-nav {
+    cursor: pointer;
+    background: none; border: none; color: rgba(255,255,255,0.85);
+    font-size: 15px; line-height: 1; padding: 2px 4px; font-weight: 700;
+  }
+  .radio-nav:active { color: #ffd98a; transform: scale(0.9); }
+  .radio-info {
+    cursor: pointer;
+    text-align: center;
+    min-width: 112px;
+    line-height: 1.15;
+  }
+  .radio-freq {
+    font-size: 12px; font-weight: 800; letter-spacing: 0.9px; color: #fff;
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+  }
+  .radio-dot {
+    width: 6px; height: 6px; border-radius: 50%;
+    background: rgba(255,255,255,0.4);
+    display: inline-block;
+  }
+  .radio-dot.live { background: #59ff9e; box-shadow: 0 0 8px #59ff9e; }
+  .radio-dot.synth { background: #ffbe55; box-shadow: 0 0 8px #ffbe55; }
+  .radio-dot.tuning { background: #5ee6ff; box-shadow: 0 0 8px #5ee6ff; animation: pulseDot 0.85s infinite ease-in-out; }
+  @keyframes pulseDot { 0%, 100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.15); } }
+  .radio-retry { display: none; margin-left: 5px; font-size: 8px; padding: 1px 5px; border-radius: 6px; border: 1px solid rgba(255,190,85,0.65); background: rgba(255,190,85,0.18); color: #ffd98a; cursor: pointer; letter-spacing: 0.5px; pointer-events: auto; vertical-align: middle; }
+  .radio-retry.show { display: inline-block; }
+  .radio-name {
+    font-size: 9px; letter-spacing: 0.8px; color: rgba(255,240,220,0.86);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 124px;
+  }
+
+  /* Bottom Slide Hint */
+  .bottom-hint {
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    transition: opacity 0.35s ease;
+  }
+  .bottom-hint.steering { opacity: 0.42; }
+  .slide-pill {
+    display: inline-flex; align-items: center; justify-content: center; gap: 18px;
+    padding: 6px 24px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.52);
+    background: rgba(10, 16, 36, 0.36);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    font-size: 13px; font-weight: 800; letter-spacing: 3px;
+    text-shadow: 0 1px 4px rgba(0,0,0,0.7);
+  }
+  .cruise-tag {
+    font-size: 10px; letter-spacing: 2.2px; font-weight: 700;
+    color: rgba(255,255,255,0.88);
+    text-shadow: 0 1px 4px rgba(0,0,0,0.75);
+  }
+  #toast {
+    position: absolute; left: 50%; top: 76px; transform: translateX(-50%);
+    background: rgba(10, 18, 42, 0.72);
+    border: 1px solid rgba(255,255,255,0.28);
+    backdrop-filter: blur(8px);
+    padding: 5px 12px; border-radius: 999px;
+    font-size: 11px; letter-spacing: 0.6px;
+    opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+    z-index: 20; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="glCanvas"></canvas>
+  <div id="hud">
+    <div class="top-bar">
+      <div class="stat-col">
+        <div class="stat-readout">
+          <div class="stat-label">SPEED</div>
+          <div class="stat-val" id="speedVal">120</div>
+        </div>
+        <button class="pill-btn" id="timeBtn" title="切换时段"><span id="timeIcon">☀</span> <span id="timeLabel">晴昼</span></button>
+      </div>
+      <div class="radio-deck">
+        <button class="radio-nav" id="prevRadio" aria-label="上一台">‹</button>
+        <div class="radio-info" id="toggleRadio">
+          <div class="radio-freq"><span class="radio-dot" id="radioDot"></span><span id="radioFreq">FM 88.4</span></div>
+          <div class="radio-name"><span id="radioName">TAP TO PLAY</span><button class="radio-retry" id="retryRadio" title="重连在线电台">RETRY FM</button></div>
+        </div>
+        <button class="radio-nav" id="nextRadio" aria-label="下一台">›</button>
+      </div>
+      <div class="stat-col right">
+        <div class="stat-readout">
+          <div class="stat-label">KM</div>
+          <div class="stat-val" id="kmVal">012</div>
+        </div>
+        <button class="pill-btn" id="biomeBtn" title="切换路段"><span id="biomeLabel">泳池别墅</span> ▸</button>
+      </div>
+    </div>
+    <div class="bottom-hint" id="bottomHint">
+      <div class="slide-pill"><span>◀</span><span>SLIDE</span><span>▶</span></div>
+      <div class="cruise-tag" id="cruiseTag">AUTO CRUISE</div>
+    </div>
+  </div>
+  <div id="toast"></div>
+</div>
+
+<script>
+/*__EMBEDDED_ASSETS__*/
+</script>
+
+<script>
+(() => {
+"use strict";
+
+// ============================================================
+// 1. URL PARAMS & CONFIGURATION
+// ============================================================
+const params = new URLSearchParams(location.search);
+const lockMode = params.get("lock") === "1";
+const initBiome = params.has("biome") ? Math.max(0, Math.min(3, parseInt(params.get("biome"), 10) || 0)) : 0;
+const initPosSeg = params.has("posSeg") ? parseFloat(params.get("posSeg")) : null;
+const initTime = params.has("time") ? Math.max(0, Math.min(3, parseFloat(params.get("time")) || 0)) : 0;
+
+
+const BIOMES = [
+  { id: "poolside", name: "泳池别墅", en: "POOLSIDE VILLA",
+    roadDark: [54, 62, 78], roadLight: [62, 70, 88],
+    curbA: [228, 62, 54], curbB: [248, 246, 242],
+    stripe: [246, 186, 56], edgeLine: [245, 245, 248],
+    leftGroundA: [24, 174, 218], leftGroundB: [32, 188, 232], // turquoise pool deck
+    rightGroundA: [36, 128, 66], rightGroundB: [44, 144, 76], // lush lawn
+    leftBorder: [236, 240, 244], rightBorder: [220, 218, 212],
+    leftLandAlpha: 1.0, rightLandAlpha: 1.0,
+    leftLandExtent: 1.0, rightLandExtent: 1.0,
+    poolShimmer: 1.0, beachFoam: 0.0,
+    roadWidthMult: 1.00, skylineScale: 1.02, skylineResortWeight: 0.00, pinkRoad: 0.0 },
+  { id: "beach", name: "椰林沙滩", en: "PALM BEACH BAY",
+    roadDark: [58, 64, 78], roadLight: [66, 72, 88],
+    curbA: [224, 64, 56], curbB: [248, 244, 236],
+    stripe: [248, 192, 62], edgeLine: [244, 242, 236],
+    leftGroundA: [234, 198, 138], leftGroundB: [224, 186, 124], // golden sand
+    rightGroundA: [42, 132, 70], rightGroundB: [50, 148, 80],
+    leftBorder: [244, 230, 200], rightBorder: [214, 208, 196],
+    leftLandAlpha: 1.0, rightLandAlpha: 1.0,
+    leftLandExtent: 0.34, rightLandExtent: 1.0, // beach leaves open ocean visible far left!
+    poolShimmer: 0.0, beachFoam: 1.0,
+    roadWidthMult: 1.00, skylineScale: 0.98, skylineResortWeight: 1.0, pinkRoad: 0.0 },
+  { id: "causeway", name: "粉色高架", en: "PASTEL CAUSEWAY",
+    roadDark: [220, 142, 174], roadLight: [232, 154, 186], // Mock C pink road
+    curbA: [248, 234, 240], curbB: [236, 204, 218],
+    stripe: [255, 250, 252], edgeLine: [255, 250, 252],
+    leftGroundA: [234, 198, 138], leftGroundB: [224, 186, 124], // fallback sand tint for smooth shoreline emergence
+    rightGroundA: [42, 132, 70], rightGroundB: [50, 148, 80],
+    leftBorder: [248, 236, 242], rightBorder: [248, 236, 242],
+    leftLandAlpha: 0.0, rightLandAlpha: 0.0,
+    leftLandExtent: 0.0, rightLandExtent: 0.0,
+    poolShimmer: 0.0, beachFoam: 0.0,
+    roadWidthMult: 0.94, skylineScale: 0.96, skylineResortWeight: 1.00, pinkRoad: 1.0 },
+  { id: "park", name: "都会花坛", en: "BAYSIDE PARK",
+    roadDark: [48, 56, 72], roadLight: [56, 64, 82],
+    curbA: [236, 232, 226], curbB: [198, 194, 190],
+    stripe: [248, 194, 68], edgeLine: [244, 244, 248],
+    leftGroundA: [34, 122, 66], leftGroundB: [42, 138, 76],
+    rightGroundA: [34, 122, 66], rightGroundB: [42, 138, 76],
+    leftBorder: [226, 222, 216], rightBorder: [226, 222, 216],
+    leftLandAlpha: 1.0, rightLandAlpha: 1.0,
+    leftLandExtent: 1.0, rightLandExtent: 1.0,
+    poolShimmer: 0.0, beachFoam: 0.0,
+    roadWidthMult: 1.04, skylineScale: 1.16, skylineResortWeight: 0.0, pinkRoad: 0.0 }
+];
+
+const TIME_SLOTS = [
+  { name: "晴昼", icon: "☀",
+    skyTop: [0.03, 0.25, 0.66], skyMid: [0.08, 0.48, 0.85], skyHor: [0.42, 0.78, 0.97],
+    cloudLit: [1.00, 0.99, 0.97], cloudShade: [0.46, 0.68, 0.89], cloudDensity: 0.72,
+    sunPos: [0.77, 0.79], sunCol: [1.0, 0.97, 0.88], sunSize: 0.022, sunGlow: 0.42,
+    seaFar: [0.05, 0.46, 0.78], seaNear: [0.08, 0.66, 0.88], seaSpec: [1.0, 0.98, 0.88],
+    spriteTint: [1.00, 1.00, 1.00], roadTint: [1.00, 1.00, 1.00],
+    windowGlow: 0.0, lampGlow: 0.0, tailGlow: 0.12, starAlpha: 0.0, contrail: 0.65,
+    shadowAlpha: 0.26, gradeWarm: [1.02, 1.01, 1.00], bloomStrength: 0.34 },
+  { name: "粉调午后", icon: "🌤",
+    skyTop: [0.14, 0.50, 0.86], skyMid: [0.48, 0.72, 0.93], skyHor: [0.98, 0.74, 0.82],
+    cloudLit: [1.00, 0.91, 0.94], cloudShade: [0.58, 0.56, 0.78], cloudDensity: 0.76,
+    sunPos: [0.74, 0.72], sunCol: [1.0, 0.88, 0.82], sunSize: 0.024, sunGlow: 0.36,
+    seaFar: [0.18, 0.56, 0.82], seaNear: [0.34, 0.70, 0.88], seaSpec: [1.0, 0.88, 0.86],
+    spriteTint: [1.03, 0.96, 0.99], roadTint: [1.04, 0.96, 0.99],
+    windowGlow: 0.08, lampGlow: 0.12, tailGlow: 0.30, starAlpha: 0.0, contrail: 0.92,
+    shadowAlpha: 0.24, gradeWarm: [1.04, 0.98, 1.02], bloomStrength: 0.44 },
+  { name: "暮色黄昏", icon: "🌇",
+    skyTop: [0.14, 0.13, 0.42], skyMid: [0.56, 0.24, 0.54], skyHor: [1.00, 0.48, 0.42],
+    cloudLit: [1.00, 0.66, 0.44], cloudShade: [0.28, 0.14, 0.38], cloudDensity: 0.82,
+    sunPos: [0.54, 0.54], sunCol: [1.0, 0.74, 0.44], sunSize: 0.044, sunGlow: 0.78,
+    seaFar: [0.36, 0.18, 0.44], seaNear: [0.54, 0.26, 0.48], seaSpec: [1.0, 0.68, 0.42],
+    spriteTint: [0.84, 0.64, 0.70], roadTint: [0.76, 0.60, 0.68],
+    windowGlow: 0.82, lampGlow: 0.85, tailGlow: 1.00, starAlpha: 0.28, contrail: 0.0,
+    shadowAlpha: 0.12, gradeWarm: [1.06, 0.95, 1.00], bloomStrength: 0.68 },
+  { name: "湾岸午夜", icon: "🌙",
+    skyTop: [0.02, 0.04, 0.14], skyMid: [0.06, 0.10, 0.28], skyHor: [0.13, 0.20, 0.44],
+    cloudLit: [0.26, 0.38, 0.64], cloudShade: [0.05, 0.08, 0.18], cloudDensity: 0.72,
+    sunPos: [0.73, 0.78], sunCol: [0.90, 0.95, 1.00], sunSize: 0.024, sunGlow: 0.48,
+    seaFar: [0.04, 0.08, 0.22], seaNear: [0.07, 0.15, 0.34], seaSpec: [0.76, 0.88, 1.0],
+    spriteTint: [0.44, 0.52, 0.72], roadTint: [0.40, 0.46, 0.64],
+    windowGlow: 1.00, lampGlow: 1.00, tailGlow: 1.00, starAlpha: 0.95, contrail: 0.0,
+    shadowAlpha: 0.04, gradeWarm: [0.95, 0.98, 1.08], bloomStrength: 0.78 }
+];
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function lerp3(a, b, t) { return [lerp(a[0], b[0], t), lerp(a[1], b[1], t), lerp(a[2], b[2], t)]; }
+function lerp2(a, b, t) { return [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]; }
+function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
+
+function sampleTimeState(tFloat) {
+  const n = TIME_SLOTS.length;
+  const wrapped = ((tFloat % n) + n) % n;
+  const i0 = Math.floor(wrapped);
+  const i1 = (i0 + 1) % n;
+  const f = wrapped - i0;
+  const s = f * f * (3 - 2 * f);
+  const A = TIME_SLOTS[i0], B = TIME_SLOTS[i1];
+  return {
+    index: i0, frac: f,
+    name: f < 0.5 ? A.name : B.name,
+    icon: f < 0.5 ? A.icon : B.icon,
+    skyTop: lerp3(A.skyTop, B.skyTop, s),
+    skyMid: lerp3(A.skyMid, B.skyMid, s),
+    skyHor: lerp3(A.skyHor, B.skyHor, s),
+    cloudLit: lerp3(A.cloudLit, B.cloudLit, s),
+    cloudShade: lerp3(A.cloudShade, B.cloudShade, s),
+    cloudDensity: lerp(A.cloudDensity, B.cloudDensity, s),
+    sunPos: lerp2(A.sunPos, B.sunPos, s),
+    sunCol: lerp3(A.sunCol, B.sunCol, s),
+    sunSize: lerp(A.sunSize, B.sunSize, s),
+    sunGlow: lerp(A.sunGlow, B.sunGlow, s),
+    seaFar: lerp3(A.seaFar, B.seaFar, s),
+    seaNear: lerp3(A.seaNear, B.seaNear, s),
+    seaSpec: lerp3(A.seaSpec, B.seaSpec, s),
+    spriteTint: lerp3(A.spriteTint, B.spriteTint, s),
+    roadTint: lerp3(A.roadTint, B.roadTint, s),
+    windowGlow: lerp(A.windowGlow, B.windowGlow, s),
+    lampGlow: lerp(A.lampGlow, B.lampGlow, s),
+    tailGlow: lerp(A.tailGlow, B.tailGlow, s),
+    starAlpha: lerp(A.starAlpha, B.starAlpha, s),
+    contrail: lerp(A.contrail, B.contrail, s),
+    shadowAlpha: lerp(A.shadowAlpha, B.shadowAlpha, s),
+    gradeWarm: lerp3(A.gradeWarm, B.gradeWarm, s),
+    bloomStrength: lerp(A.bloomStrength, B.bloomStrength, s)
+  };
+}
+
+// ============================================================
+// 2. CANVAS & WEBGL2 SETUP
+// ============================================================
+const stageEl = document.getElementById("stage");
+const glCanvas = document.getElementById("glCanvas");
+const gl = glCanvas.getContext("webgl2", {
+  alpha: false, antialias: false, depth: false, stencil: false,
+  powerPreference: "high-performance", preserveDrawingBuffer: true
+});
+
+if (!gl) {
+  document.body.innerHTML = "<div style='padding:32px;color:#fff'>WebGL2 is required for City Pop OutRun V2.</div>";
+  throw new Error("WebGL2 unavailable");
+}
+
+// Internal resolution: crisp 540w x adaptive height (fills 390x844 with zero black bars!)
+let W = 540, H = 960;
+const roadCanvas = document.createElement("canvas");
+const roadCtx = roadCanvas.getContext("2d", { alpha: true });
+
+function computeSize() {
+  const rect = stageEl.getBoundingClientRect();
+  const aspect = clamp(rect.height / Math.max(1, rect.width), 1.5, 2.3);
+  W = 540;
+  H = Math.round(W * aspect);
+  if (H % 2 !== 0) H += 1;
+  glCanvas.width = W;
+  glCanvas.height = H;
+  roadCanvas.width = W;
+  roadCanvas.height = H;
+}
+computeSize();
+
+// ============================================================
+// 3. GLSL SHADERS (Atmosphere/Clouds/Ocean + Sprite + Bloom/Grade)
+// ============================================================
+const FULLSCREEN_VS = `#version 300 es
+precision highp float;
+out vec2 vUv;
+void main() {
+  vec2 p = vec2(float(gl_VertexID & 1) * 4.0 - 1.0, float(gl_VertexID & 2) * 2.0 - 1.0);
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}`;
+
+const ATMOS_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform vec2 uRes;
+uniform float uTime;
+uniform float uHorizon;     // normalized y from bottom (0..1)
+uniform float uParallax;    // horizontal camera offset
+uniform vec3 uSkyTop;
+uniform vec3 uSkyMid;
+uniform vec3 uSkyHor;
+uniform vec3 uCloudLit;
+uniform vec3 uCloudShade;
+uniform float uCloudDensity;
+uniform vec2 uSunPos;       // normalized (0..1) from bottom-left
+uniform vec3 uSunCol;
+uniform float uSunSize;
+uniform float uSunGlow;
+uniform vec3 uSeaFar;
+uniform vec3 uSeaNear;
+uniform vec3 uSeaSpec;
+uniform float uStarAlpha;
+uniform float uContrail;
+uniform float uWindowGlow;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(234.34, 435.345));
+  p += dot(p, p + 34.23);
+  return fract(p.x * p.y);
+}
+
+float noise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  // Quintic smoothstep for silky Gaussian-like cloud contours
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float amp = 0.52;
+  mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+  for (int i = 0; i < 5; i++) {
+    v += amp * noise(p);
+    p = rot * p * 2.04 + vec2(17.1, 31.7);
+    amp *= 0.50;
+  }
+  return v;
+}
+
+float cloudShape(vec2 p, float density) {
+  float n1 = fbm(p);
+  float n2 = fbm(p * 2.3 + vec2(3.4, -1.9));
+  float base = n1 * 0.68 + n2 * 0.32;
+  float thresh = mix(0.56, 0.36, density);
+  float c = smoothstep(thresh, thresh + 0.22, base);
+  return c * c * (3.0 - 2.0 * c);
+}
+
+void main() {
+  vec2 uv = vUv;
+  float aspect = uRes.x / uRes.y;
+
+  if (uv.y >= uHorizon) {
+    // ---- SKY GRADIENT ----
+    float skyT = clamp((uv.y - uHorizon) / (1.0 - uHorizon), 0.0, 1.0);
+    vec3 col = mix(uSkyHor, uSkyMid, smoothstep(0.0, 0.42, skyT));
+    col = mix(col, uSkyTop, smoothstep(0.32, 1.0, skyT));
+
+    // ---- TWINKLING STARS (Midnight & upper Twilight) ----
+    if (uStarAlpha > 0.01) {
+      vec2 sg = uv * vec2(110.0, 190.0);
+      vec2 id = floor(sg);
+      vec2 f = fract(sg) - 0.5;
+      float rnd = hash21(id);
+      if (rnd > 0.968) {
+        float d = length(f);
+        float twinkle = 0.65 + 0.35 * sin(uTime * (2.0 + rnd * 5.0) + rnd * 62.0);
+        float star = smoothstep(0.24, 0.02, d) * twinkle * smoothstep(0.08, 0.48, skyT);
+        vec3 starCol = mix(vec3(0.85, 0.92, 1.0), vec3(1.0, 0.94, 0.80), fract(rnd * 37.0));
+        col += starCol * star * uStarAlpha * 1.15;
+      }
+    }
+
+    // ---- SUN / MOON DISC + ATMOSPHERIC MIE SCATTERING ----
+    vec2 dSun = (uv - uSunPos) * vec2(aspect, 1.0);
+    float sunDist = length(dSun);
+    float disc = smoothstep(uSunSize, uSunSize * 0.80, sunDist);
+    float innerGlow = exp(-sunDist * 7.5) * 0.65 * uSunGlow;
+    float outerGlow = exp(-sunDist * 2.4) * 0.32 * uSunGlow;
+    col += uSunCol * (innerGlow + outerGlow);
+    col = mix(col, uSunCol * 1.35, disc);
+
+    // ---- DELICATE TWIN JET CONTRAIL (Mock C vibe) ----
+    if (uContrail > 0.01) {
+      vec2 cp = uv - vec2(0.18 + fract(uTime * 0.003) * 0.08, uHorizon + 0.15);
+      float line = abs(cp.y - cp.x * 0.54);
+      float along = smoothstep(0.0, 0.22, cp.x) * (1.0 - smoothstep(0.42, 0.60, cp.x));
+      float trail1 = exp(-line * 720.0) * along;
+      float trail2 = exp(-abs(line - 0.0042) * 840.0) * along * 0.72;
+      col += vec3(1.0, 0.98, 0.99) * (trail1 + trail2) * uContrail * 0.34;
+    }
+
+    // ---- GAUSSIAN VOLUMETRIC PERSPECTIVE CLOUDS ----
+    float h = max(0.012, skyT);
+    // Perspective cloud plane receding to horizon
+    vec2 pCloud1 = vec2((uv.x - 0.5) * 1.35 / (h + 0.18) + uParallax * 0.22 + uTime * 0.016,
+                        0.72 / (h + 0.18) - uTime * 0.022);
+    float c1 = cloudShape(pCloud1 * 1.15, uCloudDensity);
+    // Directional self-shadowing toward sun
+    vec2 sunDir = normalize(vec2((uSunPos.x - uv.x) * aspect, uSunPos.y - uv.y) + 1e-4);
+    float c1Sun = cloudShape(pCloud1 * 1.15 + sunDir * 0.09, uCloudDensity);
+    float lit1 = clamp(0.48 + (c1 - c1Sun) * 2.15, 0.0, 1.0);
+
+    // High wispy cirrus layer
+    vec2 pCloud2 = vec2((uv.x - 0.5) * 0.9 / (h + 0.34) + uParallax * 0.12 - uTime * 0.009,
+                        0.55 / (h + 0.34) + 4.3);
+    float c2 = cloudShape(pCloud2 * 1.9, uCloudDensity * 0.78) * 0.58;
+
+    // Horizon atmospheric fade so clouds melt seamlessly into distance
+    float horizonFade = smoothstep(0.02, 0.26, skyT) * (1.0 - smoothstep(0.86, 1.02, skyT) * 0.35);
+    float totalC = clamp((c1 + c2 * (1.0 - c1 * 0.6)) * horizonFade, 0.0, 0.92);
+
+    // Forward Mie sun-rim scattering on cloud edges
+    float mie = exp(-sunDist * 3.8) * uSunGlow * (1.0 - c1 * 0.35);
+    vec3 cloudCol = mix(uCloudShade, uCloudLit, lit1);
+    cloudCol += uSunCol * mie * 0.72;
+    // Soft warm horizon bounce on cloud undersides
+    cloudCol = mix(cloudCol, uSkyHor * 1.05, (1.0 - skyT) * 0.28);
+
+    col = mix(col, cloudCol, totalC);
+
+    // Subtle luminous horizon mist band
+    float mist = exp(-skyT * 14.0) * 0.18;
+    col += uSkyHor * mist;
+
+    fragColor = vec4(col, 1.0);
+  } else {
+    // ---- ANIMATED SHIMMERING OCEAN ----
+    float depth = clamp((uHorizon - uv.y) / uHorizon, 0.0, 1.0);
+    float persp = 1.0 / (depth + 0.065);
+    vec3 sea = mix(uSeaFar, uSeaNear, smoothstep(0.0, 0.65, depth));
+
+    // Animated horizontal wave ripples
+    vec2 wUv = vec2((uv.x - 0.5) * persp * 0.38 + uParallax * 0.5, persp * 0.52 - uTime * 1.35);
+    float w1 = sin(wUv.y * 5.2 + noise(wUv * 1.4) * 4.5);
+    float w2 = noise(vec2(wUv.x * 2.8, wUv.y * 3.4 + uTime * 0.4));
+    float waveHighlight = smoothstep(0.58, 0.94, w1 * 0.5 + 0.5) * smoothstep(0.38, 0.80, w2);
+    sea += (uSeaSpec * 0.16 + uSkyHor * 0.12) * waveHighlight * (0.35 + 0.65 * (1.0 - depth));
+
+    // Sun / Moon specular glitter path dancing on the water
+    float sunXDist = abs(uv.x - uSunPos.x);
+    float pathWidth = mix(0.035, 0.22, depth);
+    float pathMask = exp(-pow(sunXDist / pathWidth, 2.0));
+    float glitterNoise = noise(vec2((uv.x - uSunPos.x) * 42.0, persp * 2.4 - uTime * 2.6));
+    float glitter = smoothstep(0.56, 0.90, glitterNoise) * pathMask * (0.45 + 0.55 * (1.0 - depth));
+    sea += uSeaSpec * (glitter * 1.25 + pathMask * 0.22 * (1.0 - depth * 0.5)) * (0.5 + 0.5 * uSunGlow);
+
+    // Subtle warm city lights reflection on water at Twilight & Midnight
+    if (uWindowGlow > 0.05) {
+      float cityBand = smoothstep(0.18, 0.0, depth) * exp(-pow((uv.x - 0.5) / 0.34, 2.0));
+      float cityRip = noise(vec2(uv.x * 55.0, persp * 1.8 - uTime * 1.6));
+      sea += vec3(1.0, 0.78, 0.42) * cityBand * smoothstep(0.45, 0.88, cityRip) * uWindowGlow * 0.55;
+    }
+
+    // Crisp horizon sky reflection blend right at the waterline
+    float waterEdge = exp(-depth * 42.0) * 0.45;
+    sea = mix(sea, uSkyHor, waterEdge);
+
+    fragColor = vec4(sea, 1.0);
+  }
+}`;
+
+const SPRITE_VS = `#version 300 es
+precision highp float;
+in vec2 aPos;
+in vec2 aUv;
+uniform vec4 uRect; // x, y, w, h in pixel coords (top-left origin)
+uniform vec2 uRes;
+uniform vec4 uUvRect; // u0, v0, u1, v1
+out vec2 vUv;
+void main() {
+  vec2 px = uRect.xy + aPos * uRect.zw;
+  vec2 ndc = (px / uRes) * 2.0 - 1.0;
+  ndc.y = -ndc.y;
+  gl_Position = vec4(ndc, 0.0, 1.0);
+  vUv = mix(uUvRect.xy, uUvRect.zw, aUv);
+}`;
+
+const SPRITE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+uniform vec3 uTint;
+uniform float uAlpha;
+uniform float uEmissive; // > 0 boosts RGB for bloom
+void main() {
+  vec4 c = texture(uTex, vUv);
+  if (c.a < 0.01) discard;
+  vec3 rgb = c.rgb * uTint * (1.0 + uEmissive);
+  fragColor = vec4(rgb, c.a * uAlpha);
+}`;
+
+const GLOW_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform vec3 uColor;
+uniform float uIntensity;
+void main() {
+  vec2 d = (vUv - 0.5) * 2.0;
+  float r = length(d);
+  float g = exp(-r * r * 3.8) * smoothstep(1.0, 0.0, r);
+  float core = exp(-r * r * 18.0);
+  fragColor = vec4(uColor * (g * 0.85 + core * 0.75) * uIntensity, g);
+}`;
+
+const BRIGHT_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uScene;
+void main() {
+  vec3 c = texture(uScene, vUv).rgb;
+  float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float soft = smoothstep(0.68, 1.18, lum);
+  // Also preserve strongly saturated crimson/amber emissives (taillights, lamps)
+  float warmEmissive = max(0.0, c.r - max(c.g, c.b) * 0.75) * smoothstep(0.55, 0.95, c.r);
+  float mask = clamp(soft + warmEmissive * 0.9, 0.0, 1.5);
+  fragColor = vec4(c * mask, 1.0);
+}`;
+
+const BLUR_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uTex;
+uniform vec2 uDir;
+void main() {
+  // 9-tap Gaussian blur
+  float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+  vec3 res = texture(uTex, vUv).rgb * w[0];
+  for (int i = 1; i < 5; i++) {
+    vec2 off = uDir * float(i) * 1.65;
+    res += texture(uTex, vUv + off).rgb * w[i];
+    res += texture(uTex, vUv - off).rgb * w[i];
+  }
+  fragColor = vec4(res, 1.0);
+}`;
+
+const COMPOSITE_FS = `#version 300 es
+precision highp float;
+in vec2 vUv;
+out vec4 fragColor;
+uniform sampler2D uScene;
+uniform sampler2D uBloom;
+uniform float uBloomStrength;
+uniform vec3 uGradeWarm;
+uniform float uTime;
+
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+void main() {
+  vec3 base = texture(uScene, vUv).rgb;
+  vec3 bloom = texture(uBloom, vUv).rgb;
+  vec3 col = base + bloom * uBloomStrength;
+
+  // Subtle City Pop color grade & gentle filmlike highlight roll-off
+  col *= uGradeWarm;
+  col = col / (1.0 + col * 0.14);
+  col = pow(clamp(col, 0.0, 1.0), vec3(0.97));
+
+  // Very subtle CRT/retro scanline micro-texture (kept ultra-clean)
+  float scan = 1.0 - 0.022 * (0.5 + 0.5 * sin(vUv.y * 960.0 * 3.14159));
+  col *= scan;
+
+  // Gentle vignette
+  vec2 vigUv = vUv * 2.0 - 1.0;
+  float vig = 1.0 - dot(vigUv * vec2(0.55, 0.48), vigUv * vec2(0.55, 0.48)) * 0.28;
+  col *= vig;
+
+  // Micro film grain
+  float grain = (hash12(vUv * 512.0 + fract(uTime * 13.7)) - 0.5) * 0.018;
+  col += grain;
+
+  fragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}`;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    throw new Error("Shader error: " + gl.getShaderInfoLog(s));
+  }
+  return s;
+}
+
+function makeProgram(vsSrc, fsSrc) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compileShader(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compileShader(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error("Program link error: " + gl.getProgramInfoLog(p));
+  }
+  return p;
+}
+
+const progAtmos = makeProgram(FULLSCREEN_VS, ATMOS_FS);
+const progSprite = makeProgram(SPRITE_VS, SPRITE_FS);
+const progGlow = makeProgram(SPRITE_VS, GLOW_FS);
+const progBright = makeProgram(FULLSCREEN_VS, BRIGHT_FS);
+const progBlur = makeProgram(FULLSCREEN_VS, BLUR_FS);
+const progComp = makeProgram(FULLSCREEN_VS, COMPOSITE_FS);
+
+// Unit quad VAO for sprite & glow drawing
+const quadVao = gl.createVertexArray();
+gl.bindVertexArray(quadVao);
+const quadBuf = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
+  0, 0, 0, 0,
+  1, 0, 1, 0,
+  0, 1, 0, 1,
+  1, 1, 1, 1
+]), gl.STATIC_DRAW);
+for (const prog of [progSprite, progGlow]) {
+  const pLoc = gl.getAttribLocation(prog, "aPos");
+  const uLoc = gl.getAttribLocation(prog, "aUv");
+  if (pLoc >= 0) { gl.enableVertexAttribArray(pLoc); gl.vertexAttribPointer(pLoc, 2, gl.FLOAT, false, 16, 0); }
+  if (uLoc >= 0) { gl.enableVertexAttribArray(uLoc); gl.vertexAttribPointer(uLoc, 2, gl.FLOAT, false, 16, 8); }
+}
+gl.bindVertexArray(null);
+
+const emptyVao = gl.createVertexArray();
+
+// Framebuffers for Scene + Half-Res Bloom Ping-Pong
+function createFBO(w, h) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { fbo, tex, w, h };
+}
+
+let sceneFBO, bloomA, bloomB;
+function rebuildFBOs() {
+  for (const f of [sceneFBO, bloomA, bloomB]) {
+    if (f) { gl.deleteFramebuffer(f.fbo); gl.deleteTexture(f.tex); }
+  }
+  sceneFBO = createFBO(W, H);
+  const bw = Math.max(64, Math.floor(W / 2));
+  const bh = Math.max(64, Math.floor(H / 2));
+  bloomA = createFBO(bw, bh);
+  bloomB = createFBO(bw, bh);
+}
+rebuildFBOs();
+
+// Dynamic texture for roadCanvas upload
+const roadTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, roadTex);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+// ============================================================
+// 4. LOAD EMBEDDED HIGH-RES SPRITE TEXTURES
+// ============================================================
+const sprites = {};
+let assetsReady = false;
+
+function loadImage(src) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = src;
+  });
+}
+
+async function initAssets() {
+  const raw = window.__V3_ASSETS__ || {};
+  const entries = Object.entries(raw);
+  await Promise.all(entries.map(async ([name, dataUrl]) => {
+    const img = await loadImage(dataUrl);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    sprites[name] = { tex, w: img.naturalWidth, h: img.naturalHeight };
+  }));
+  assetsReady = true;
+}
+
+// ============================================================
+// ============================================================
+// 5. PSEUDO-3D ROAD TRACK, SEAMLESS TRANSITIONS & ORGANIC SCENERY
+// ============================================================
+const SEG_LEN = 200;
+const ROAD_W = 2000;
+const CAMERA_H = 1040;
+const CAMERA_DEPTH = 0.86;
+const DRAW_DIST = 155;
+const SEGS_PER_BIOME = 160;
+const TRANSITION_LEN = 40; // 40-segment continuous smoothstep transition ramp!
+const TOTAL_SEGS = SEGS_PER_BIOME * 4; // 640 segments
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function lerpRGB(a, b, t) {
+  return [
+    a[0] + (b[0] - a[0]) * t,
+    a[1] + (b[1] - a[1]) * t,
+    a[2] + (b[2] - a[2]) * t,
+  ];
+}
+
+// Deterministic seeded PRNG for organic, non-repetitive scenery placement
+function mulberry32(seed) {
+  let a = seed >>> 0;
+  return function() {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const segments = [];
+
+function buildTrack() {
+  segments.length = 0;
+  const rng = mulberry32(19860814);
+  const randRange = (lo, hi) => lo + rng() * (hi - lo);
+  const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+  const FLOWER_POOL = ["bougainvillea", "flowers-lavender", "flowers-yellow"];
+  const PALM_POOL = ["palm-tall", "palm-lean"];
+
+  for (let i = 0; i < TOTAL_SEGS; i++) {
+    const biomeA = Math.floor(i / SEGS_PER_BIOME) % 4;
+    const biomeB = (biomeA + 1) % 4;
+    const localI = i % SEGS_PER_BIOME;
+
+    // 40-segment transition ramp at the tail of each biome (localI 120..159)
+    const inTransition = localI >= (SEGS_PER_BIOME - TRANSITION_LEN);
+    const rawT = inTransition ? (localI - (SEGS_PER_BIOME - TRANSITION_LEN)) / TRANSITION_LEN : 0.0;
+    const blendT = smoothstep(0.0, 1.0, rawT);
+
+    const bA = BIOMES[biomeA];
+    const bB = BIOMES[biomeB];
+
+    // Blend ground colors smartly: if one side is open water (landAlpha=0), inherit the landed biome's color so it never fades through mud/black!
+    const blendSideGround = (colA, alphaA, colB, alphaB, t) => {
+      if (alphaA < 0.01 && alphaB > 0.01) return colB.slice();
+      if (alphaB < 0.01 && alphaA > 0.01) return colA.slice();
+      return lerpRGB(colA, colB, t);
+    };
+
+    const vis = {
+      roadDark: lerpRGB(bA.roadDark, bB.roadDark, blendT),
+      roadLight: lerpRGB(bA.roadLight, bB.roadLight, blendT),
+      curbA: lerpRGB(bA.curbA, bB.curbA, blendT),
+      curbB: lerpRGB(bA.curbB, bB.curbB, blendT),
+      stripe: lerpRGB(bA.stripe, bB.stripe, blendT),
+      edgeLine: lerpRGB(bA.edgeLine, bB.edgeLine, blendT),
+      leftBorder: lerpRGB(bA.leftBorder, bB.leftBorder, blendT),
+      rightBorder: lerpRGB(bA.rightBorder, bB.rightBorder, blendT),
+      leftGroundA: blendSideGround(bA.leftGroundA, bA.leftLandAlpha, bB.leftGroundA, bB.leftLandAlpha, blendT),
+      leftGroundB: blendSideGround(bA.leftGroundB, bA.leftLandAlpha, bB.leftGroundB, bB.leftLandAlpha, blendT),
+      rightGroundA: blendSideGround(bA.rightGroundA, bA.rightLandAlpha, bB.rightGroundA, bB.rightLandAlpha, blendT),
+      rightGroundB: blendSideGround(bA.rightGroundB, bA.rightLandAlpha, bB.rightGroundB, bB.rightLandAlpha, blendT),
+      leftLandAlpha: lerp(bA.leftLandAlpha, bB.leftLandAlpha, blendT),
+      rightLandAlpha: lerp(bA.rightLandAlpha, bB.rightLandAlpha, blendT),
+      leftLandExtent: lerp(bA.leftLandExtent, bB.leftLandExtent, blendT),
+      rightLandExtent: lerp(bA.rightLandExtent, bB.rightLandExtent, blendT),
+      poolShimmer: lerp(bA.poolShimmer, bB.poolShimmer, blendT),
+      beachFoam: lerp(bA.beachFoam, bB.beachFoam, blendT),
+      roadWidthMult: lerp(bA.roadWidthMult, bB.roadWidthMult, blendT),
+      pinkRoad: lerp(bA.pinkRoad, bB.pinkRoad, blendT),
+      skylineScale: lerp(bA.skylineScale, bB.skylineScale, blendT),
+      skylineResortWeight: lerp(bA.skylineResortWeight, bB.skylineResortWeight, blendT),
+    };
+
+    // Flowing OutRun curves (gently eased straight through transition gateways)
+    let curve = 0;
+    if (localI >= 16 && localI < 58) {
+      curve = Math.sin(((localI - 16) / 42) * Math.PI) * (biomeA % 2 === 0 ? 1.50 : -1.35);
+    } else if (localI >= 72 && localI < 114) {
+      curve = Math.sin(((localI - 72) / 42) * Math.PI) * (biomeA % 2 === 0 ? -1.25 : 1.42);
+    }
+    // Smooth coastal elevation wave that flattens smoothly onto causeway
+    const flatWeight = 1.0 - vis.pinkRoad;
+    const hill = Math.sin(i * 0.048) * 260 * flatWeight;
+
+    const props = [];
+    let hasPalmShadow = false;
+
+    // ---- LANDMARK GATEWAYS AT TRANSITIONS ----
+    if (localI === SEGS_PER_BIOME - TRANSITION_LEN + 14) {
+      // Dramatic 80s modernist white highway arch gateway spanning across the road!
+      if (biomeA === 1 || biomeA === 2) {
+        // Entering Causeway (from Beach) & Exiting Causeway (into Bayside Park)
+        props.push({ type: "bridge-arch", offset: 0, scale: 1.0, flip: false, centered: true });
+      } else {
+        // Entering Beach or Poolside: twin welcome palm archway + retro BAYSIDE sign
+        props.push({ type: "palm-lean", offset: -1.36, scale: 1.62, flip: true });
+        props.push({ type: "palm-lean", offset: 1.36, scale: 1.62, flip: false });
+        props.push({ type: "retro-sign", offset: 1.24, scale: 1.05, flip: false });
+        hasPalmShadow = true;
+      }
+    }
+    if (localI === SEGS_PER_BIOME - 8) {
+      // Welcome sign right as the new biome settles in
+      if (biomeB === 3 || biomeB === 0) {
+        props.push({ type: "retro-sign", offset: -1.26, scale: 1.0, flip: false });
+      }
+    }
+
+    // Active biome for organic prop spawning (smoothly cross-populates during transition!)
+    const activeBiome = (inTransition && rng() < blendT) ? biomeB : biomeA;
+
+    if (activeBiome === 0) {
+      // BIOME 0: POOLSIDE VILLA — layered resorts, pool villas, beach umbrellas, tri-color flowers & palms
+      if (localI % 11 === 2) {
+        const bldg = (rng() < 0.55) ? "pool-villa" : "resort-hotel";
+        props.push({ type: bldg, offset: -randRange(1.75, 2.05), scale: randRange(1.38, 1.68), flip: rng() < 0.35 });
+      }
+      if (localI % 7 === 4 && rng() < 0.78) {
+        props.push({ type: "beach-umbrella", offset: -randRange(1.30, 1.56), scale: randRange(0.84, 1.08), flip: rng() < 0.5 });
+      }
+      if (rng() < 0.36) {
+        const fl = pick(FLOWER_POOL);
+        props.push({ type: fl, offset: randRange(1.22, 1.46), scale: randRange(0.92, 1.26), flip: rng() < 0.5 });
+      }
+      if (localI % 5 === 1 || (rng() < 0.14)) {
+        props.push({ type: pick(PALM_POOL), offset: randRange(1.34, 1.68), scale: randRange(1.36, 1.72), flip: rng() < 0.3 });
+        hasPalmShadow = true;
+      }
+      if (localI % 13 === 7) {
+        props.push({ type: "palm-tall", offset: -randRange(2.35, 2.75), scale: randRange(1.30, 1.55), flip: true });
+      }
+      if (localI % 19 === 9) {
+        props.push({ type: "retro-sign", offset: 1.22, scale: 0.96, flip: false });
+      }
+    } else if (activeBiome === 1) {
+      // BIOME 1: PALM BEACH BAY — golden sand, lifeguard towers, umbrellas, sailboats on ocean, coastal palms
+      if (localI % 24 === 6) {
+        props.push({ type: "lifeguard-tower", offset: -randRange(1.52, 1.78), scale: randRange(1.08, 1.24), flip: rng() < 0.35 });
+      }
+      if (localI % 8 === 2 && rng() < 0.75) {
+        props.push({ type: "beach-umbrella", offset: -randRange(1.34, 1.82), scale: randRange(0.82, 1.06), flip: rng() < 0.5 });
+      }
+      if (localI % 15 === 10) {
+        // Sailboat gliding on the open left bay water!
+        props.push({ type: "sailboat", offset: -randRange(3.2, 4.4), scale: randRange(1.05, 1.42), flip: rng() < 0.5 });
+      }
+      if (localI % 6 === 1 || rng() < 0.12) {
+        props.push({ type: "palm-lean", offset: -randRange(1.38, 1.72), scale: randRange(1.34, 1.64), flip: true });
+      }
+      if (rng() < 0.32) {
+        const fl = rng() < 0.55 ? "bougainvillea" : "flowers-yellow";
+        props.push({ type: fl, offset: randRange(1.24, 1.48), scale: randRange(0.95, 1.24), flip: rng() < 0.5 });
+      }
+      if (localI % 5 === 0) {
+        props.push({ type: pick(PALM_POOL), offset: randRange(1.36, 1.68), scale: randRange(1.38, 1.72), flip: rng() < 0.25 });
+        hasPalmShadow = true;
+      }
+      if (localI % 21 === 14) {
+        props.push({ type: "resort-hotel", offset: randRange(2.15, 2.55), scale: randRange(1.30, 1.50), flip: true });
+      }
+      if (localI % 9 === 4) {
+        props.push({ type: "lamp", offset: 1.18, scale: 1.0, flip: false });
+      }
+    } else if (activeBiome === 2) {
+      // BIOME 2: PASTEL CAUSEWAY — shimmering open ocean, sailboats both sides, twin lamps, breezy palms
+      if (localI % 8 === 0) {
+        props.push({ type: "lamp", offset: -1.12, scale: 1.0, flip: true });
+        props.push({ type: "lamp", offset: 1.12, scale: 1.0, flip: false });
+      }
+      if (localI % 13 === 5) {
+        const side = rng() < 0.55 ? -1 : 1;
+        props.push({ type: "sailboat", offset: side * randRange(2.5, 4.2), scale: randRange(0.95, 1.45), flip: rng() < 0.5 });
+      }
+      if (localI % 8 === 3 && !inTransition) {
+        props.push({ type: pick(PALM_POOL), offset: 1.20, scale: randRange(1.35, 1.58), flip: false });
+        hasPalmShadow = true;
+      }
+      // During transition out of causeway into park, only place flowers once embankment has emerged!
+      if (inTransition && blendT > 0.68 && rng() < (blendT - 0.5) * 0.9) {
+        props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.22, 1.38), scale: randRange(0.88, 1.12), flip: rng() < 0.5 });
+        props.push({ type: pick(FLOWER_POOL), offset: randRange(1.22, 1.38), scale: randRange(0.88, 1.12), flip: rng() < 0.5 });
+      }
+    } else {
+      // BIOME 3: BAYSIDE FLOWER PARK — rich organic tri-color flower clusters, palm boulevard, lamps, hotels
+      if (rng() < 0.52) {
+        // Layered cluster on left
+        props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.20, 1.45), scale: randRange(0.92, 1.28), flip: rng() < 0.5 });
+        if (rng() < 0.38) {
+          props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.62, 1.98), scale: randRange(1.05, 1.35), flip: rng() < 0.5 });
+        }
+      }
+      if (rng() < 0.52) {
+        // Layered cluster on right
+        props.push({ type: pick(FLOWER_POOL), offset: randRange(1.20, 1.45), scale: randRange(0.92, 1.28), flip: rng() < 0.5 });
+        if (rng() < 0.38) {
+          props.push({ type: pick(FLOWER_POOL), offset: randRange(1.62, 1.98), scale: randRange(1.05, 1.35), flip: rng() < 0.5 });
+        }
+      }
+      if (localI % 6 === 1) {
+        props.push({ type: pick(PALM_POOL), offset: -randRange(1.46, 1.78), scale: randRange(1.38, 1.72), flip: true });
+        props.push({ type: pick(PALM_POOL), offset: randRange(1.46, 1.78), scale: randRange(1.38, 1.72), flip: false });
+        hasPalmShadow = true;
+      }
+      if (localI % 9 === 4) {
+        props.push({ type: "lamp", offset: -1.16, scale: 1.0, flip: true });
+        props.push({ type: "lamp", offset: 1.16, scale: 1.0, flip: false });
+      }
+      if (localI % 23 === 11) {
+        const side = rng() < 0.5 ? -1 : 1;
+        props.push({ type: "resort-hotel", offset: side * randRange(2.35, 2.75), scale: randRange(1.32, 1.55), flip: side > 0 });
+      }
+    }
+
+    // Filter out any land props that would float on open water, or sailboats that would overlap emerged land
+    for (let pi = props.length - 1; pi >= 0; pi--) {
+      const pr = props[pi];
+      if (pr.centered || pr.type === "lamp") continue;
+      const sideAlpha = pr.offset < 0 ? vis.leftLandAlpha : vis.rightLandAlpha;
+      const sideExtent = pr.offset < 0 ? vis.leftLandExtent : vis.rightLandExtent;
+      if (pr.type === "sailboat") {
+        // Keep sailboats strictly in open water!
+        if (sideAlpha > 0.25 && sideExtent > 0.5) props.splice(pi, 1);
+      } else {
+        // Land props (flowers, palms, buildings, signs, umbrellas) require solid ground underneath!
+        if (sideAlpha < 0.72) props.splice(pi, 1);
+      }
+    }
+    // Sort props per segment so background objects draw before foreground ones
+    props.sort((a, b) => Math.abs(b.offset) - Math.abs(a.offset));
+
+    segments.push({
+      index: i,
+      biomeIdx: blendT > 0.5 ? biomeB : biomeA,
+      biomeA, biomeB, blendT,
+      vis,
+      p1: { world: { x: 0, y: hill, z: i * SEG_LEN }, screen: { x: 0, y: 0, w: 0, scale: 0 } },
+      p2: { world: { x: 0, y: 0, z: (i + 1) * SEG_LEN }, screen: { x: 0, y: 0, w: 0, scale: 0 } },
+      curve,
+      props,
+      hasPalmShadow
+    });
+  }
+  for (let i = 0; i < TOTAL_SEGS; i++) {
+    segments[i].p2.world.y = segments[(i + 1) % TOTAL_SEGS].p1.world.y;
+  }
+}
+buildTrack();
+
+// Peaceful multi-color 80s traffic cruise cars (mint green + coral red)
+const traffic = [
+  { z: 18 * SEG_LEN,  offset: -0.44, speed: 3400, sprite: "traffic-car" },
+  { z: 112 * SEG_LEN, offset:  0.42, speed: 3150, sprite: "traffic-car-coral" },
+  { z: 205 * SEG_LEN, offset: -0.42, speed: 3500, sprite: "traffic-car-coral" },
+  { z: 310 * SEG_LEN, offset:  0.40, speed: 3250, sprite: "traffic-car" },
+  { z: 432 * SEG_LEN, offset: -0.44, speed: 3350, sprite: "traffic-car-coral" },
+  { z: 545 * SEG_LEN, offset:  0.44, speed: 3300, sprite: "traffic-car" },
+];
+
+// ============================================================
+// 6. GAME STATE & CONTROLS
+// ============================================================
+const defaultPosZ = initPosSeg !== null
+  ? (((initPosSeg % TOTAL_SEGS) + TOTAL_SEGS) % TOTAL_SEGS) * SEG_LEN
+  : initBiome * SEGS_PER_BIOME * SEG_LEN + 24 * SEG_LEN;
+
+const state = {
+  posZ: defaultPosZ,
+  playerX: 0.0,
+  targetX: 0.0,
+  steerTilt: 0.0,
+  speed: 6200,
+  km: 12.0,
+  timeFloat: initTime,
+  timeSpeed: 1 / 120,
+  biomeIndex: initBiome,
+  skyParallax: 0,
+  elapsed: 0,
+  manualSteer: false,
+  lastTouchTime: -10,
+  keys: { left: false, right: false }
+};
+
+let pointerActive = false;
+let pointerStartX = 0;
+let startTargetX = 0;
+
+function onPointerDown(e) {
+  if (e.target.closest("button") || e.target.closest(".radio-deck")) return;
+  ensureRadioStarted();
+  pointerActive = true;
+  state.manualSteer = true;
+  state.lastTouchTime = state.elapsed;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  pointerStartX = clientX;
+  startTargetX = state.targetX;
+  document.getElementById("bottomHint").classList.add("steering");
+  document.getElementById("cruiseTag").textContent = "MANUAL STEER";
+}
+function onPointerMove(e) {
+  if (!pointerActive) return;
+  const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+  const dx = (clientX - pointerStartX) / Math.max(160, window.innerWidth * 0.42);
+  state.targetX = clamp(startTargetX + dx, -0.78, 0.78);
+  state.lastTouchTime = state.elapsed;
+}
+function onPointerUp() { pointerActive = false; }
+
+glCanvas.addEventListener("pointerdown", onPointerDown);
+window.addEventListener("pointermove", onPointerMove);
+window.addEventListener("pointerup", onPointerUp);
+window.addEventListener("pointercancel", onPointerUp);
+
+window.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") { state.keys.left = true; state.manualSteer = true; ensureRadioStarted(); }
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") { state.keys.right = true; state.manualSteer = true; ensureRadioStarted(); }
+});
+window.addEventListener("keyup", (e) => {
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") state.keys.left = false;
+  if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") state.keys.right = false;
+});
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 1600);
+}
+
+document.getElementById("timeBtn").addEventListener("click", () => {
+  const next = (Math.floor(state.timeFloat) + 1) % TIME_SLOTS.length;
+  state.timeFloat = next;
+  showToast("时段：" + TIME_SLOTS[next].name);
+});
+document.getElementById("biomeBtn").addEventListener("click", () => {
+  const next = (state.biomeIndex + 1) % BIOMES.length;
+  state.biomeIndex = next;
+  state.posZ = next * SEGS_PER_BIOME * SEG_LEN + 24 * SEG_LEN;
+  showToast("路段：" + BIOMES[next].name);
+});
+
+// ============================================================
+// 7. REAL CITY POP RADIO (ZERO-CORS, 12s TIMEOUT, AUTO-RELAY!)
+// ============================================================
+const STATIONS = [
+  { freq: "FM 88.4", name: "JAPAN CITY POP",  url: "https://play.streamafrica.net/japancitypop" },
+  { freq: "FM 89.2", name: "YUMI CITY POP",   url: "https://yumicoradio.net/stream" },
+  { freq: "FM 90.1", name: "NIGHTWAVE PLAZA", url: "https://radio.plaza.one/mp3" },
+  { freq: "FM 91.5", name: "CITY POPPERS",    url: "https://stream.zeno.fm/ricmeoweux2uv" },
+  { freq: "FM 92.3", name: "ASIA DREAM FM",   url: "https://quincy.torontocast.com:2020/stream.mp3" },
+  { freq: "FM 80.8", name: "SYNTH DECK",      url: null }
+];
+const ONLINE_COUNT = STATIONS.filter(s => s.url).length;
+
+const radio = {
+  index: 0,
+  playing: false,
+  status: "idle", // "idle" | "tuning" | "live" | "synth"
+  usingSynth: false,
+  audio: new Audio(),
+  fallbackTimer: null,
+  tuneToken: 0,
+  triedOnline: new Set(),
+  ctx: null,
+  synthTimer: null,
+  step: 0
+};
+// IMPORTANT: DO NOT set crossOrigin = "anonymous" on <audio>!
+// Setting crossOrigin breaks playback inside mobile HTML previewers (null origin / srcdoc)
+// and on streams that omit Access-Control-Allow-Origin.
+radio.audio.preload = "none";
+radio.audio.playsInline = true;
+
+function updateRadioUI() {
+  const st = STATIONS[radio.index];
+  const dot = document.getElementById("radioDot");
+  const freqEl = document.getElementById("radioFreq");
+  const nameEl = document.getElementById("radioName");
+  const retryBtn = document.getElementById("retryRadio");
+
+  if (!radio.playing) {
+    dot.className = "radio-dot";
+    freqEl.textContent = st.freq;
+    nameEl.textContent = "TAP TO PLAY";
+    retryBtn.classList.remove("show");
+  } else if (radio.status === "tuning") {
+    dot.className = "radio-dot tuning";
+    freqEl.textContent = st.freq;
+    nameEl.textContent = "TUNING...";
+    retryBtn.classList.remove("show");
+  } else if (radio.status === "live") {
+    dot.className = "radio-dot live";
+    freqEl.textContent = st.freq + " LIVE";
+    nameEl.textContent = st.name;
+    retryBtn.classList.remove("show");
+  } else {
+    dot.className = "radio-dot synth";
+    freqEl.textContent = "FM 80.8";
+    nameEl.textContent = "SYNTH DECK";
+    retryBtn.classList.add("show");
+  }
+}
+
+// 80s City Pop Rhodes + Bass Synth Deck (offline fallback)
+const CHORDS = [
+  [261.63, 329.63, 392.00, 493.88, 587.33],
+  [220.00, 261.63, 329.63, 392.00, 493.88],
+  [174.61, 220.00, 261.63, 329.63, 392.00],
+  [196.00, 246.94, 293.66, 349.23, 440.00],
+];
+const BASS_NOTES = [130.81, 110.00, 87.31, 98.00];
+
+function startSynth() {
+  stopSynth();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (AC) {
+    if (!radio.ctx) radio.ctx = new AC();
+    if (radio.ctx.state === "suspended") radio.ctx.resume();
+  }
+  radio.usingSynth = true;
+  radio.status = "synth";
+  radio.step = 0;
+
+  const tick = () => {
+    if (!radio.playing || !radio.usingSynth || !radio.ctx) return;
+    const ctx = radio.ctx;
+    const now = ctx.currentTime;
+    const bar = Math.floor(radio.step / 4) % CHORDS.length;
+    const beat = radio.step % 4;
+
+    if (beat === 0) {
+      for (const freq of CHORDS[bar]) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "triangle";
+        osc.frequency.setValueAtTime(freq, now);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.exponentialRampToValueAtTime(0.028, now + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + 1.9);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(now); osc.stop(now + 1.95);
+      }
+    }
+    if (beat === 0 || beat === 2) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(BASS_NOTES[bar] * (beat === 2 ? 1.5 : 1.0), now);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(0.08, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(now); osc.stop(now + 0.45);
+    }
+    radio.step++;
+  };
+  tick();
+  radio.synthTimer = setInterval(tick, 520);
+  updateRadioUI();
+}
+
+function stopSynth() {
+  if (radio.synthTimer) { clearInterval(radio.synthTimer); radio.synthTimer = null; }
+  radio.usingSynth = false;
+}
+
+function relayNextOnline(token) {
+  if (token !== radio.tuneToken || !radio.playing) return;
+  for (let step = 1; step < ONLINE_COUNT; step++) {
+    const cand = (radio.index + step) % ONLINE_COUNT;
+    if (!radio.triedOnline.has(cand)) {
+      tuneStation(cand, true);
+      return;
+    }
+  }
+  // All online stations failed -> fallback to 80s Synth Deck
+  startSynth();
+  showToast("在线电台暂不可达，已切换 Synth Deck");
+}
+
+function tuneStation(idx, isRelay = false) {
+  radio.index = (idx + STATIONS.length) % STATIONS.length;
+  const token = ++radio.tuneToken;
+  clearTimeout(radio.fallbackTimer);
+  stopSynth();
+  if (!isRelay) radio.triedOnline.clear();
+
+  radio.audio.pause();
+  const st = STATIONS[radio.index];
+  if (!radio.playing) {
+    radio.status = "idle";
+    updateRadioUI();
+    return;
+  }
+  if (!st.url) {
+    startSynth();
+    return;
+  }
+
+  radio.triedOnline.add(radio.index);
+  radio.status = "tuning";
+  updateRadioUI();
+
+  radio.audio.src = st.url;
+  radio.audio.load();
+  const p = radio.audio.play();
+  if (p && p.catch) {
+    p.catch((err) => {
+      if (token !== radio.tuneToken || !radio.playing) return;
+      // Ignore AbortError from rapid station switching
+      if (err && err.name === "AbortError") return;
+      relayNextOnline(token);
+    });
+  }
+
+  // Generous 12-second buffer window for mobile / VPN connections before relaying
+  radio.fallbackTimer = setTimeout(() => {
+    if (token !== radio.tuneToken || !radio.playing) return;
+    if (radio.audio.paused || radio.audio.readyState < 2) {
+      relayNextOnline(token);
+    }
+  }, 12000);
+}
+
+radio.audio.addEventListener("playing", () => {
+  if (!radio.playing) return;
+  clearTimeout(radio.fallbackTimer);
+  stopSynth();
+  radio.status = "live";
+  updateRadioUI();
+});
+radio.audio.addEventListener("canplay", () => {
+  if (radio.playing && !radio.audio.paused && radio.status === "tuning") {
+    clearTimeout(radio.fallbackTimer);
+    stopSynth();
+    radio.status = "live";
+    updateRadioUI();
+  }
+});
+radio.audio.addEventListener("error", () => {
+  if (!radio.playing || radio.status === "synth") return;
+  const token = radio.tuneToken;
+  relayNextOnline(token);
+});
+
+function ensureRadioStarted() {
+  if (!radio.playing && !lockMode) {
+    radio.playing = true;
+    tuneStation(radio.index, false);
+  }
+}
+
+document.getElementById("toggleRadio").addEventListener("click", (e) => {
+  if (e.target && e.target.id === "retryRadio") return;
+  radio.playing = !radio.playing;
+  if (radio.playing) tuneStation(radio.index, false);
+  else {
+    radio.tuneToken++;
+    clearTimeout(radio.fallbackTimer);
+    stopSynth();
+    radio.audio.pause();
+    radio.status = "idle";
+    updateRadioUI();
+  }
+});
+document.getElementById("retryRadio").addEventListener("click", (e) => {
+  e.stopPropagation();
+  radio.playing = true;
+  tuneStation(0, false);
+});
+document.getElementById("prevRadio").addEventListener("click", () => {
+  radio.playing = true;
+  tuneStation(radio.index - 1, false);
+});
+document.getElementById("nextRadio").addEventListener("click", () => {
+  radio.playing = true;
+  tuneStation(radio.index + 1, false);
+});
+updateRadioUI();
+
+// ============================================================
+// 8. WEBGL2 SPRITE & GLOW DRAW HELPERS
+// ============================================================
+function drawGLSprite(tex, x, y, w, h, tint, alpha = 1.0, emissive = 0.0, flipX = false, additive = false, clipBottomY = H) {
+  if (h <= 1 || w <= 1 || alpha <= 0.01) return;
+  let drawH = h;
+  let v1 = 1.0;
+  if (y + h > clipBottomY) {
+    drawH = clipBottomY - y;
+    if (drawH <= 1) return;
+    v1 = drawH / h;
+  }
+  gl.useProgram(progSprite);
+  gl.bindVertexArray(quadVao);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.uniform1i(gl.getUniformLocation(progSprite, "uTex"), 0);
+  gl.uniform4f(gl.getUniformLocation(progSprite, "uRect"), x, y, w, drawH);
+  gl.uniform2f(gl.getUniformLocation(progSprite, "uRes"), W, H);
+  gl.uniform4f(gl.getUniformLocation(progSprite, "uUvRect"), flipX ? 1.0 : 0.0, 0.0, flipX ? 0.0 : 1.0, v1);
+  gl.uniform3f(gl.getUniformLocation(progSprite, "uTint"), tint[0], tint[1], tint[2]);
+  gl.uniform1f(gl.getUniformLocation(progSprite, "uAlpha"), alpha);
+  gl.uniform1f(gl.getUniformLocation(progSprite, "uEmissive"), emissive);
+  if (additive) gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  else gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function drawGLGlow(cx, cy, rx, ry, color, intensity) {
+  if (intensity <= 0.01 || rx <= 1 || ry <= 1) return;
+  gl.useProgram(progGlow);
+  gl.bindVertexArray(quadVao);
+  gl.uniform4f(gl.getUniformLocation(progGlow, "uRect"), cx - rx, cy - ry, rx * 2, ry * 2);
+  gl.uniform2f(gl.getUniformLocation(progGlow, "uRes"), W, H);
+  gl.uniform4f(gl.getUniformLocation(progGlow, "uUvRect"), 0, 0, 1, 1);
+  gl.uniform3f(gl.getUniformLocation(progGlow, "uColor"), color[0], color[1], color[2]);
+  gl.uniform1f(gl.getUniformLocation(progGlow, "uIntensity"), intensity);
+  gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+// ============================================================
+// 9. SEAMLESS PSEUDO-3D ROAD RENDERER (ZERO HARD BIOME CUTS!)
+// ============================================================
+function rgbStr(c, tint, alpha = 1) {
+  const r = clamp(Math.round(c[0] * tint[0]), 0, 255);
+  const g = clamp(Math.round(c[1] * tint[1]), 0, 255);
+  const b = clamp(Math.round(c[2] * tint[2]), 0, 255);
+  return alpha < 0.999 ? `rgba(${r},${g},${b},${alpha.toFixed(3)})` : `rgb(${r},${g},${b})`;
+}
+
+function fillQuad(ctx, x1, y1, w1, x2, y2, w2, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x1 - w1, y1);
+  ctx.lineTo(x1 + w1, y1);
+  ctx.lineTo(x2 + w2, y2);
+  ctx.lineTo(x2 - w2, y2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function fillPoly4(ctx, x1a, y1, x1b, x2b, y2, x2a, color) {
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(x1a, y1);
+  ctx.lineTo(x1b, y1);
+  ctx.lineTo(x2b, y2);
+  ctx.lineTo(x2a, y2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function renderRoadAndCollectSprites(ts, horizonPx) {
+  const ctx = roadCtx;
+  ctx.clearRect(0, 0, W, H);
+
+  const trackLen = TOTAL_SEGS * SEG_LEN;
+  const baseIdx = Math.floor(state.posZ / SEG_LEN) % TOTAL_SEGS;
+  const basePct = (state.posZ % SEG_LEN) / SEG_LEN;
+  const baseSeg = segments[baseIdx];
+  const playerY = lerp(baseSeg.p1.world.y, baseSeg.p2.world.y, basePct);
+
+  let x = 0;
+  let dx = -(baseSeg.curve * basePct);
+  let maxY = H;
+
+  const visibleSegs = [];
+
+  for (let n = 0; n < DRAW_DIST; n++) {
+    const idx = (baseIdx + n) % TOTAL_SEGS;
+    const seg = segments[idx];
+    const looped = idx < baseIdx;
+    const camZ = state.posZ - (looped ? trackLen : 0);
+    const v = seg.vis;
+
+    const project = (pt, camX) => {
+      const dz = Math.max(10, pt.world.z - camZ);
+      const scale = CAMERA_DEPTH / dz;
+      pt.screen.scale = scale;
+      pt.screen.x = Math.round(W * 0.5 + scale * (pt.world.x - camX) * W * 0.5);
+      pt.screen.y = Math.round(horizonPx - scale * (pt.world.y - (playerY + CAMERA_H)) * H * 0.46);
+      pt.screen.w = Math.round(scale * ROAD_W * v.roadWidthMult * W * 0.5);
+    };
+
+    project(seg.p1, state.playerX * ROAD_W - x);
+    project(seg.p2, state.playerX * ROAD_W - x - dx);
+
+    x += dx;
+    dx += seg.curve;
+
+    if (seg.p1.screen.y <= seg.p2.screen.y || seg.p2.screen.y >= maxY) continue;
+    seg.clipY = maxY;
+    visibleSegs.push({ seg, n });
+
+    const alt = Math.floor(seg.index / 2) % 2 === 0;
+    const y1 = seg.p1.screen.y, y2 = seg.p2.screen.y;
+    const x1 = seg.p1.screen.x, x2 = seg.p2.screen.x;
+    const w1 = seg.p1.screen.w, w2 = seg.p2.screen.w;
+    const rt = ts.roadTint;
+
+    // 1. CONTINUOUS SIDE GROUND (Tapered Shoreline + Soft Alpha — ZERO Hard Horizontal Cut!)
+    if (v.leftLandAlpha > 0.015 && v.leftLandExtent > 0.01) {
+      const lgCol = alt ? v.leftGroundA : v.leftGroundB;
+      const effAlpha = clamp(v.leftLandAlpha * 1.25, 0, 1);
+      const fullLeft = v.leftLandExtent >= 0.96;
+      const span1 = fullLeft ? x1 : Math.min(x1, w1 * (1.08 + v.leftLandExtent * 5.2));
+      const span2 = fullLeft ? x2 : Math.min(x2, w2 * (1.08 + v.leftLandExtent * 5.2));
+      const ox1 = fullLeft ? 0 : Math.max(0, x1 - span1);
+      const ox2 = fullLeft ? 0 : Math.max(0, x2 - span2);
+
+      fillPoly4(ctx, ox1, y1, x1 - w1 * 1.06, x2 - w2 * 1.06, y2, ox2, rgbStr(lgCol, rt, effAlpha));
+
+      // Turquoise pool shimmer & white rim when poolShimmer > 0
+      if (v.poolShimmer > 0.05) {
+        if (alt) {
+          fillPoly4(ctx, x1 - w1 * 1.95, y1, x1 - w1 * 1.32, x2 - w2 * 1.32, y2, x2 - w2 * 1.95,
+                    rgbStr([92, 224, 248], rt, 0.28 * v.poolShimmer * effAlpha));
+        }
+        fillPoly4(ctx, x1 - w1 * 1.24, y1, x1 - w1 * 1.06, x2 - w2 * 1.06, y2, x2 - w2 * 1.24,
+                  rgbStr(v.leftBorder, rt, v.poolShimmer * effAlpha));
+      }
+
+      // Soft white coastal surf foam & sandy seawall along shoreline edge whenever land meets open ocean!
+      if (!fullLeft && ox1 > 0) {
+        const foamW1 = Math.max(2, w1 * 0.16), foamW2 = Math.max(2, w2 * 0.16);
+        fillPoly4(ctx, ox1 - foamW1, y1, ox1 + foamW1 * 0.3, ox2 + foamW2 * 0.3, y2, ox2 - foamW2,
+                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha));
+      }
+    }
+
+    if (v.rightLandAlpha > 0.015 && v.rightLandExtent > 0.01) {
+      const rgCol = alt ? v.rightGroundA : v.rightGroundB;
+      const effAlpha = clamp(v.rightLandAlpha * 1.25, 0, 1);
+      const fullRight = v.rightLandExtent >= 0.96;
+      const ox1 = fullRight ? W : Math.min(W, x1 + w1 * (1.08 + v.rightLandExtent * 5.2));
+      const ox2 = fullRight ? W : Math.min(W, x2 + w2 * (1.08 + v.rightLandExtent * 5.2));
+
+      fillPoly4(ctx, x1 + w1 * 1.06, y1, ox1, ox2, y2, x2 + w2 * 1.06, rgbStr(rgCol, rt, effAlpha));
+
+      // Shoreline surf foam edge when right land emerges from / recedes into ocean
+      if (!fullRight && ox1 < W) {
+        const foamW1 = Math.max(2, w1 * 0.16), foamW2 = Math.max(2, w2 * 0.16);
+        fillPoly4(ctx, ox1 - foamW1 * 0.3, y1, ox1 + foamW1, ox2 + foamW2, y2, ox2 - foamW2 * 0.3,
+                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha));
+      }
+    }
+
+    // 2. Stepped OutRun Curbs / Parapet Wall (smoothly blended per segment!)
+    const curbCol = alt ? v.curbA : v.curbB;
+    const curbW1 = w1 * 1.10, curbW2 = w2 * 1.10;
+    fillQuad(ctx, x1, y1, curbW1, x2, y2, curbW2, rgbStr(curbCol, rt));
+
+    const railCol = alt ? v.rightBorder : [v.rightBorder[0] * 0.9, v.rightBorder[1] * 0.9, v.rightBorder[2] * 0.92];
+    const rH1 = w1 * 0.055, rH2 = w2 * 0.055;
+    fillPoly4(ctx, x1 - curbW1 - w1 * 0.05, y1 - rH1, x1 - curbW1, x2 - curbW2, y2 - rH2, x2 - curbW2 - w2 * 0.05, rgbStr(railCol, rt));
+    fillPoly4(ctx, x1 + curbW1, y1 - rH1, x1 + curbW1 + w1 * 0.05, x2 + curbW2 + w2 * 0.05, y2 - rH2, x2 + curbW2, rgbStr(railCol, rt));
+
+    // 3. Road Surface (smoothly interpolated from Pink Causeway -> Slate Asphalt!)
+    const roadCol = alt ? v.roadLight : v.roadDark;
+    fillQuad(ctx, x1, y1, w1, x2, y2, w2, rgbStr(roadCol, rt));
+
+    const sheenAlpha = lerp(0.08, 0.06, v.pinkRoad);
+    fillQuad(ctx, x1, y1, w1 * 0.56, x2, y2, w2 * 0.56, rgbStr([185, 198, 224], rt, sheenAlpha));
+
+    // 4. Edge Lines & Double Center Line
+    const el1 = w1 * 0.94, el2 = w2 * 0.94;
+    const ew1 = Math.max(1, w1 * 0.025), ew2 = Math.max(1, w2 * 0.025);
+    fillPoly4(ctx, x1 - el1 - ew1, y1, x1 - el1 + ew1, x2 - el2 + ew2, y2, x2 - el2 - ew2, rgbStr(v.edgeLine, rt, 0.88));
+    fillPoly4(ctx, x1 + el1 - ew1, y1, x1 + el1 + ew1, x2 + el2 + ew2, y2, x2 + el2 - ew2, rgbStr(v.edgeLine, rt, 0.88));
+
+    const csGap1 = w1 * 0.022, csGap2 = w2 * 0.022;
+    const csW1 = Math.max(1, w1 * 0.014), csW2 = Math.max(1, w2 * 0.014);
+    fillPoly4(ctx, x1 - csGap1 - csW1, y1, x1 - csGap1 + csW1, x2 - csGap2 + csW2, y2, x2 - csGap2 - csW2, rgbStr(v.stripe, rt, 0.95));
+    fillPoly4(ctx, x1 + csGap1 - csW1, y1, x1 + csGap1 + csW1, x2 + csGap2 + csW2, y2, x2 + csGap2 - csW2, rgbStr(v.stripe, rt, 0.95));
+
+    // 5. Sweeping Fanned Palm-Frond Shadows
+    if (seg.hasPalmShadow && ts.shadowAlpha > 0.03 && n < 55 && (y1 - y2) > 1.5) {
+      const shCol = v.pinkRoad > 0.5
+        ? `rgba(104, 48, 98, ${(ts.shadowAlpha * 0.72).toFixed(3)})`
+        : `rgba(10, 18, 42, ${(ts.shadowAlpha * 0.88).toFixed(3)})`;
+      ctx.save();
+      ctx.fillStyle = shCol;
+      const shH = Math.max(4, (y1 - y2) * 1.4);
+      fillPoly4(ctx, x1 + w1 * 0.95, y1, x1 + w1 * 0.72, x2 - w2 * 0.18, y2, x2 - w2 * 0.34, shCol);
+      const fcx = lerp(x1, x2, 0.55) - w1 * 0.26;
+      const fcy = lerp(y1, y2, 0.55);
+      const fr = w1 * 0.42;
+      for (let k = 0; k < 7; k++) {
+        const ang = -2.6 + k * 0.46;
+        ctx.beginPath();
+        ctx.ellipse(fcx + Math.cos(ang) * fr * 0.46, fcy + Math.sin(ang) * shH * 0.55, fr * 0.46, Math.max(1.5, shH * 0.22), ang * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 6. Streetlamp Poles
+    for (const pr of seg.props) {
+      if (pr.type === "lamp") {
+        const px = x1 + pr.offset * w1;
+        const poleH = w1 * 0.52;
+        const poleW = Math.max(1.2, w1 * 0.016);
+        if (poleH > 4) {
+          ctx.fillStyle = rgbStr([180, 192, 212], rt);
+          ctx.fillRect(px - poleW * 0.5, y1 - poleH, poleW, poleH);
+          const armDir = pr.offset < 0 ? 1 : -1;
+          ctx.fillRect(px, y1 - poleH, armDir * w1 * 0.09, Math.max(1.2, poleW * 0.85));
+          ctx.fillStyle = ts.lampGlow > 0.2 ? "#ffe8a6" : "#dce4f0";
+          ctx.beginPath();
+          ctx.arc(px + armDir * w1 * 0.09, y1 - poleH + 1, Math.max(1.6, poleW * 1.15), 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    maxY = y2;
+  }
+
+  // 7. Player Car Contact Shadow & Wet Crimson Taillight Road Reflection
+  const carCenterX = W * 0.5 + state.steerTilt * 14;
+  const carBaseY = H - 118 + Math.sin(state.elapsed * 16.0) * 1.4;
+  const carW = W * 0.52;
+
+  ctx.save();
+  ctx.fillStyle = `rgba(6, 10, 24, ${(0.56 - ts.tailGlow * 0.1).toFixed(2)})`;
+  ctx.beginPath();
+  ctx.ellipse(carCenterX + 8, carBaseY - 4, carW * 0.50, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  if (ts.tailGlow > 0.18) {
+    const refAlpha = ts.tailGlow * 0.44;
+    for (const side of [-1, 1]) {
+      const rx = carCenterX + side * carW * 0.31;
+      const grad = ctx.createRadialGradient(rx, carBaseY + 26, 4, rx, carBaseY + 42, carW * 0.28);
+      grad.addColorStop(0, `rgba(255, 48, 38, ${refAlpha.toFixed(3)})`);
+      grad.addColorStop(0.55, `rgba(220, 28, 42, ${(refAlpha * 0.38).toFixed(3)})`);
+      grad.addColorStop(1, "rgba(220, 20, 40, 0)");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.ellipse(rx, carBaseY + 34, carW * 0.24, 34, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  return { visibleSegs, carCenterX, carBaseY, carW };
+}
+
+// ============================================================
+// 10. MAIN RENDER LOOP (5-PASS WEBGL2 PIPELINE)
+// ============================================================
+function renderFrame(dt) {
+  if (!assetsReady) return;
+
+  const trackLen = TOTAL_SEGS * SEG_LEN;
+  if (!lockMode) {
+    state.elapsed += dt;
+    state.posZ = (state.posZ + state.speed * dt) % trackLen;
+    state.km += (state.speed * dt) / 18000;
+    state.timeFloat = (state.timeFloat + state.timeSpeed * dt) % TIME_SLOTS.length;
+
+    if (state.keys.left) { state.targetX = clamp(state.targetX - 1.45 * dt, -0.78, 0.78); state.lastTouchTime = state.elapsed; }
+    if (state.keys.right) { state.targetX = clamp(state.targetX + 1.45 * dt, -0.78, 0.78); state.lastTouchTime = state.elapsed; }
+
+    if (state.manualSteer && !pointerActive && !state.keys.left && !state.keys.right && (state.elapsed - state.lastTouchTime > 1.5)) {
+      state.manualSteer = false;
+      document.getElementById("bottomHint").classList.remove("steering");
+      document.getElementById("cruiseTag").textContent = "AUTO CRUISE";
+    }
+    if (!state.manualSteer) {
+      state.targetX = Math.sin(state.elapsed * 0.42) * 0.14;
+    }
+
+    const prevX = state.playerX;
+    state.playerX = lerp(state.playerX, state.targetX, clamp(dt * 6.5, 0, 1));
+    state.steerTilt = lerp(state.steerTilt, clamp((state.playerX - prevX) * 45, -1, 1), clamp(dt * 8, 0, 1));
+
+    for (const tc of traffic) {
+      tc.z = (tc.z + tc.speed * dt) % trackLen;
+    }
+  } else {
+    state.elapsed = 1.6;
+  }
+
+  const baseIdx = Math.floor(state.posZ / SEG_LEN) % TOTAL_SEGS;
+  const curSeg = segments[baseIdx];
+  state.biomeIndex = curSeg.biomeIdx;
+  if (!lockMode) {
+    state.skyParallax += curSeg.curve * (state.speed / 6200) * dt * 0.12;
+  }
+
+  const ts = sampleTimeState(state.timeFloat);
+  const biome = BIOMES[state.biomeIndex];
+
+  document.getElementById("speedVal").textContent = String(Math.round(118 + Math.sin(state.elapsed * 1.4) * 3));
+  document.getElementById("kmVal").textContent = String(Math.floor(state.km)).padStart(3, "0");
+  document.getElementById("timeIcon").textContent = ts.icon;
+  document.getElementById("timeLabel").textContent = ts.name;
+  document.getElementById("biomeLabel").textContent = biome.name;
+
+  const horizonNorm = 0.505;
+  const horizonPx = Math.round(H * (1.0 - horizonNorm));
+
+  // ---- PASS 1: WEBGL2 ATMOSPHERE + VOLUMETRIC CLOUDS + SHIMMERING OCEAN ----
+  gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fbo);
+  gl.viewport(0, 0, W, H);
+  gl.disable(gl.BLEND);
+  gl.useProgram(progAtmos);
+  gl.bindVertexArray(emptyVao);
+  gl.uniform2f(gl.getUniformLocation(progAtmos, "uRes"), W, H);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uTime"), state.elapsed);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uHorizon"), horizonNorm);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uParallax"), state.skyParallax);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSkyTop"), ts.skyTop);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSkyMid"), ts.skyMid);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSkyHor"), ts.skyHor);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uCloudLit"), ts.cloudLit);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uCloudShade"), ts.cloudShade);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uCloudDensity"), ts.cloudDensity);
+  gl.uniform2fv(gl.getUniformLocation(progAtmos, "uSunPos"), ts.sunPos);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSunCol"), ts.sunCol);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uSunSize"), ts.sunSize);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uSunGlow"), ts.sunGlow);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSeaFar"), ts.seaFar);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSeaNear"), ts.seaNear);
+  gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSeaSpec"), ts.seaSpec);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uStarAlpha"), ts.starAlpha);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uContrail"), ts.contrail);
+  gl.uniform1f(gl.getUniformLocation(progAtmos, "uWindowGlow"), ts.windowGlow);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // ---- PASS 2A: DUAL HIROSHI NAGAI SKYLINE CROSSFADE + LIT NIGHT WINDOWS ----
+  gl.enable(gl.BLEND);
+  const resortW = curSeg.vis.skylineResortWeight;
+  const urbanW = 1.0 - resortW;
+  const drawSkyLayer = (skyKey, winKey, weight, scaleMul, parallaxMul) => {
+    if (weight <= 0.01) return;
+    const skySp = sprites[skyKey];
+    const winSp = sprites[winKey];
+    if (!skySp) return;
+    const sw = W * 1.15 * curSeg.vis.skylineScale * scaleMul;
+    const sh = sw * (skySp.h / skySp.w);
+    const sx = (W - sw) * 0.5 - ((state.skyParallax * parallaxMul) % (W * 0.32));
+    const sy = horizonPx - sh + 5;
+    drawGLSprite(skySp.tex, sx, sy, sw, sh, ts.spriteTint, weight, 0.0, false, false, horizonPx + 8);
+    if (winSp && ts.windowGlow > 0.02) {
+      drawGLSprite(winSp.tex, sx, sy, sw, sh, [1.0, 0.84, 0.48], ts.windowGlow * weight, 1.05 * ts.windowGlow, false, true, horizonPx + 8);
+    }
+  };
+  drawSkyLayer("skyline-strip", "skyline-windows", urbanW, 1.0, 90);
+  drawSkyLayer("skyline-resort", "skyline-resort-windows", resortW, 1.08, 72);
+
+  // ---- PASS 2B: PSEUDO-3D ROAD LAYER -> UPLOAD TO WEBGL2 & ALPHA-BLEND ----
+  const { visibleSegs, carCenterX, carBaseY, carW } = renderRoadAndCollectSprites(ts, horizonPx);
+  gl.bindTexture(gl.TEXTURE_2D, roadTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, roadCanvas);
+  drawGLSprite(roadTex, 0, 0, W, H, [1, 1, 1], 1.0, 0.0, false, false, H);
+
+  // ---- PASS 2C: BACK-TO-FRONT WEBGL2 SPRITES (19 ASSETS + GATEWAYS) ----
+  for (let i = visibleSegs.length - 1; i >= 0; i--) {
+    const { seg } = visibleSegs[i];
+    const x1 = seg.p1.screen.x;
+    const y1 = seg.p1.screen.y;
+    const w1 = seg.p1.screen.w;
+    const clipY = seg.clipY;
+
+    for (const pr of seg.props) {
+      if (pr.type === "lamp") {
+        if (ts.lampGlow > 0.05) {
+          const px = x1 + pr.offset * w1;
+          const armDir = pr.offset < 0 ? 1 : -1;
+          const lx = px + armDir * w1 * 0.09;
+          const ly = y1 - w1 * 0.52;
+          const rad = clamp(w1 * 0.19, 6, 68);
+          drawGLGlow(lx, ly, rad, rad, [1.0, 0.82, 0.45], ts.lampGlow * 1.15);
+        }
+        continue;
+      }
+      const sp = sprites[pr.type];
+      if (!sp) continue;
+
+      if (pr.centered && pr.type === "bridge-arch") {
+        // Dramatic highway gateway spanning cleanly from left shoulder to right shoulder!
+        const targetW = w1 * 2.52 * pr.scale;
+        const targetH = targetW * (sp.h / sp.w);
+        if (targetW < 8 || targetH < 4) continue;
+        const drawX = x1 - targetW * 0.5;
+        const drawY = y1 - targetH + targetH * 0.03;
+        drawGLSprite(sp.tex, drawX, drawY, targetW, targetH, ts.spriteTint, 1.0, 0.0, false, false, clipY);
+        // Subtle warm amber aviation beacons along top arch at twilight/night
+        if (ts.lampGlow > 0.15 && targetW > 40) {
+          drawGLGlow(x1, drawY + targetH * 0.16, targetW * 0.08, targetH * 0.12, [1.0, 0.78, 0.35], ts.lampGlow * 1.1);
+          drawGLGlow(x1 - targetW * 0.22, drawY + targetH * 0.24, targetW * 0.06, targetH * 0.10, [1.0, 0.78, 0.35], ts.lampGlow * 0.9);
+          drawGLGlow(x1 + targetW * 0.22, drawY + targetH * 0.24, targetW * 0.06, targetH * 0.10, [1.0, 0.78, 0.35], ts.lampGlow * 0.9);
+        }
+        continue;
+      }
+
+      let targetW = w1 * 0.52 * pr.scale;
+      let sinkFrac = 0.02;
+      if (pr.type === "pool-villa")            { targetW = w1 * 1.12 * pr.scale; sinkFrac = 0.07; }
+      else if (pr.type === "resort-hotel")     { targetW = w1 * 1.24 * pr.scale; sinkFrac = 0.06; }
+      else if (pr.type === "bougainvillea" || pr.type === "flowers-lavender" || pr.type === "flowers-yellow") {
+        targetW = w1 * 0.58 * pr.scale; sinkFrac = 0.08;
+      }
+      else if (pr.type === "palm-tall" || pr.type === "palm-lean") { targetW = w1 * 0.40 * pr.scale; sinkFrac = 0.02; }
+      else if (pr.type === "beach-umbrella")   { targetW = w1 * 0.42 * pr.scale; sinkFrac = 0.05; }
+      else if (pr.type === "lifeguard-tower")  { targetW = w1 * 0.48 * pr.scale; sinkFrac = 0.04; }
+      else if (pr.type === "sailboat")         { targetW = w1 * 0.62 * pr.scale; sinkFrac = 0.04; }
+      else if (pr.type === "retro-sign")       { targetW = w1 * 0.36 * pr.scale; sinkFrac = 0.02; }
+
+      const targetH = targetW * (sp.h / sp.w);
+      if (targetW < 3 || targetH < 3) continue;
+
+      const px = x1 + pr.offset * w1;
+      const drawX = pr.offset < 0 ? (px - targetW * 0.68) : (px - targetW * 0.32);
+      const drawY = y1 - targetH + targetH * sinkFrac;
+
+      drawGLSprite(sp.tex, drawX, drawY, targetW, targetH, ts.spriteTint, 1.0, 0.0, pr.flip, false, clipY);
+    }
+
+    // Peaceful Multi-Color Traffic Cruise Cars
+    for (const tc of traffic) {
+      const tcIdx = Math.floor(tc.z / SEG_LEN) % TOTAL_SEGS;
+      if (tcIdx === seg.index) {
+        const sp = sprites[tc.sprite] || sprites["traffic-car"];
+        if (!sp) continue;
+        const tw = w1 * 0.52;
+        const th = tw * (sp.h / sp.w);
+        const tx = x1 + tc.offset * w1 - tw * 0.5;
+        const ty = y1 - th + 2;
+        drawGLSprite(sp.tex, tx, ty, tw, th, ts.spriteTint, 1.0, 0.0, false, false, clipY);
+        if (ts.tailGlow > 0.25 && tw > 18) {
+          drawGLGlow(tx + tw * 0.22, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9);
+          drawGLGlow(tx + tw * 0.78, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9);
+        }
+      }
+    }
+  }
+
+  // ---- PASS 2D: PLAYER WHITE CONVERTIBLE + EMISSIVE TAILLIGHT BLOOM ----
+  const carSp = sprites["car-rear"];
+  if (carSp) {
+    const ch = carW * (carSp.h / carSp.w);
+    const cx = carCenterX - carW * 0.5;
+    const cy = carBaseY - ch;
+    const carTint = [
+      lerp(1.0, ts.spriteTint[0], 0.72),
+      lerp(1.0, ts.spriteTint[1], 0.72),
+      lerp(1.0, ts.spriteTint[2], 0.72)
+    ];
+    drawGLSprite(carSp.tex, cx, cy, carW, ch, carTint, 1.0, 0.0, false, false, H);
+
+    if (ts.tailGlow > 0.05) {
+      const ly = cy + ch * 0.565;
+      const lxL = cx + carW * 0.175;
+      const lxR = cx + carW * 0.825;
+      drawGLGlow(lxL, ly, carW * 0.16, ch * 0.12, [1.0, 0.20, 0.14], ts.tailGlow * 1.45);
+      drawGLGlow(lxR, ly, carW * 0.16, ch * 0.12, [1.0, 0.20, 0.14], ts.tailGlow * 1.45);
+      drawGLGlow(lxL, ly, carW * 0.085, ch * 0.045, [1.0, 0.76, 0.46], ts.tailGlow * 1.05);
+      drawGLGlow(lxR, ly, carW * 0.085, ch * 0.045, [1.0, 0.76, 0.46], ts.tailGlow * 1.05);
+    }
+  }
+
+  // ---- PASS 3: SELECTIVE BRIGHTNESS EXTRACT -> bloomA ----
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+  gl.viewport(0, 0, bloomA.w, bloomA.h);
+  gl.useProgram(progBright);
+  gl.bindVertexArray(emptyVao);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+  gl.uniform1i(gl.getUniformLocation(progBright, "uScene"), 0);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  // ---- PASS 4: 2-ITERATION PING-PONG GAUSSIAN BLOOM BLUR ----
+  gl.useProgram(progBlur);
+  gl.uniform1i(gl.getUniformLocation(progBlur, "uTex"), 0);
+  for (let pass = 0; pass < 2; pass++) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomB.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+    gl.uniform2f(gl.getUniformLocation(progBlur, "uDir"), 1.0 / bloomA.w, 0.0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, bloomA.fbo);
+    gl.bindTexture(gl.TEXTURE_2D, bloomB.tex);
+    gl.uniform2f(gl.getUniformLocation(progBlur, "uDir"), 0.0, 1.0 / bloomA.h);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  // ---- PASS 5: FINAL COMPOSITE + BLOOM + CITY POP GRADE -> SCREEN ----
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(progComp);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, sceneFBO.tex);
+  gl.uniform1i(gl.getUniformLocation(progComp, "uScene"), 0);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, bloomA.tex);
+  gl.uniform1i(gl.getUniformLocation(progComp, "uBloom"), 1);
+  gl.uniform1f(gl.getUniformLocation(progComp, "uBloomStrength"), ts.bloomStrength);
+  gl.uniform3fv(gl.getUniformLocation(progComp, "uGradeWarm"), ts.gradeWarm);
+  gl.uniform1f(gl.getUniformLocation(progComp, "uTime"), state.elapsed);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+window.addEventListener("resize", () => {
+  computeSize();
+  rebuildFBOs();
+});
+
+window.__citypop = {
+  version: "v3",
+  webgl2: true,
+  renderer: gl.getParameter(gl.RENDERER),
+  glVersion: gl.getParameter(gl.VERSION),
+  state,
+  STATIONS,
+  radio,
+  get ready() { return assetsReady; },
+  get resolution() { return { W, H }; },
+  get radioDiag() {
+    return {
+      playing: radio.playing,
+      status: radio.status,
+      usingSynth: radio.usingSynth,
+      index: radio.index,
+      station: STATIONS[radio.index]?.name,
+      freq: STATIONS[radio.index]?.freq,
+      readyState: radio.audio.readyState,
+      currentTime: radio.audio.currentTime,
+      paused: radio.audio.paused,
+      crossOrigin: radio.audio.crossOrigin,
+    };
+  }
+};
+
+let lastTs = performance.now();
+function loop(now) {
+  const dt = clamp((now - lastTs) / 1000, 0.001, 0.05);
+  lastTs = now;
+  renderFrame(dt);
+  requestAnimationFrame(loop);
+}
+
+initAssets().then(() => {
+  renderFrame(0.016);
+  requestAnimationFrame(loop);
+});
+})();
+</script>
+</body>
+</html>
