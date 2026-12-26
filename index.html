@@ -1203,6 +1203,8 @@ const state = {
   targetX: 0.0,
   steerTilt: initSteerParam === "right" ? 0.68 : (initSteerParam === "left" ? -0.68 : 0.0),
   roadSlope: 0.0,
+  camSlope: 0.0,
+  carSlope: 0.0,
   slopeInit: false,
   carPitchMode: "flat",
   carSteerMode: initSteerParam === "right" ? "right" : (initSteerParam === "left" ? "left" : "straight"),
@@ -1777,39 +1779,49 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
     }
   }
 
-  // 7. Player Car Contact Shadow & Wet Crimson Taillight Road Reflection
+  // 7. Player Car Ground-Locked Projection (exact road surface at playerZ = posZ + PLAYER_Z_OFFSET)
+  const playerWorldZ = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
+  const carSegIdx = Math.floor(playerWorldZ / SEG_LEN) % TOTAL_SEGS;
+  const carSegPct = (playerWorldZ % SEG_LEN) / SEG_LEN;
+  const carSeg = segments[carSegIdx];
+  const carRoadCenterX = lerp(carSeg.p1.screen.x, carSeg.p2.screen.x, carSegPct);
+  const carRoadScreenY = lerp(carSeg.p1.screen.y, carSeg.p2.screen.y, carSegPct);
+  const carRoadHalfW = lerp(carSeg.p1.screen.w, carSeg.p2.screen.w, carSegPct);
+  const carLaneScreenX = carRoadCenterX + state.playerX * carRoadHalfW;
+
   const shakeX = state.bumpShake > 0.01 ? Math.sin(state.elapsed * 78) * state.bumpShake * 4.5 : 0;
   const shakeY = state.bumpShake > 0.01 ? Math.cos(state.elapsed * 64) * state.bumpShake * 2.2 : 0;
-  const slopeSuspY = clamp(-state.roadSlope * 10.0, -4.5, 4.5);
-  const carCenterX = W * 0.5 + state.steerTilt * 14 + shakeX;
-  const carBaseY = H - 118 + slopeSuspY + Math.sin(state.elapsed * 16.0) * 1.4 + shakeY;
+  const microSuspY = Math.sin(state.elapsed * 16.0) * 1.1 + shakeY;
+  const carCenterX = carLaneScreenX + state.steerTilt * 8 + shakeX;
+  const carBaseY = clamp(carRoadScreenY, H * 0.78, H * 0.912) + microSuspY;
   const carW = W * 0.52;
 
   ctx.save();
   ctx.fillStyle = `rgba(6, 10, 24, ${(0.56 - ts.tailGlow * 0.1).toFixed(2)})`;
   ctx.beginPath();
   const shadowRx = carW * (0.50 + Math.abs(state.steerTilt) * 0.04);
-  const shadowRy = 16 + clamp(state.roadSlope * 6.0, -2.5, 3.5);
-  ctx.ellipse(carCenterX + 8 - state.steerTilt * 5, carBaseY - 4, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+  // Downhill (carSlope < 0) shows more ground plane -> taller shadow; Uphill (carSlope > 0) foreshortens ground -> flatter shadow
+  const shadowRy = 15 + clamp(-state.carSlope * 10.0, -3.5, 4.5);
+  ctx.ellipse(carCenterX + 8 - state.steerTilt * 5, carBaseY - 3, shadowRx, shadowRy, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (ts.tailGlow > 0.18) {
     const refAlpha = ts.tailGlow * 0.44;
     for (const side of [-1, 1]) {
       const rx = carCenterX + side * carW * 0.31;
-      const grad = ctx.createRadialGradient(rx, carBaseY + 26, 4, rx, carBaseY + 42, carW * 0.28);
+      const grad = ctx.createRadialGradient(rx, carBaseY + 22, 4, rx, carBaseY + 36, carW * 0.28);
       grad.addColorStop(0, `rgba(255, 48, 38, ${refAlpha.toFixed(3)})`);
       grad.addColorStop(0.55, `rgba(220, 28, 42, ${(refAlpha * 0.38).toFixed(3)})`);
       grad.addColorStop(1, "rgba(220, 20, 40, 0)");
       ctx.fillStyle = grad;
       ctx.beginPath();
-      ctx.ellipse(rx, carBaseY + 34, carW * 0.24, 34, 0, 0, Math.PI * 2);
+      ctx.ellipse(rx, carBaseY + 30, carW * 0.24, 30, 0, 0, Math.PI * 2);
       ctx.fill();
     }
   }
   ctx.restore();
 
-  return { visibleSegs, carCenterX, carBaseY, carW };
+  return { visibleSegs, carCenterX, carBaseY, carW, carRoadScreenY, carRoadCenterX, carLaneScreenX };
 }
 
 // ============================================================
@@ -1943,20 +1955,25 @@ function renderFrame(dt) {
   document.getElementById("timeLabel").textContent = ts.name;
   document.getElementById("biomeLabel").textContent = biome.name;
 
-  // ---- DYNAMIC OUTRUN HORIZON PITCH (SMOOTHED REAL-TIME ROAD SLOPE) ----
+  // ---- DYNAMIC OUTRUN HORIZON PITCH & WHEELBASE CAR SLOPE ----
   const playerWorldZForSlope = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
-  const yAheadSlope = sampleTrackY(playerWorldZForSlope + 4 * SEG_LEN);
-  const yBehindSlope = sampleTrackY(playerWorldZForSlope - 2 * SEG_LEN);
-  const rawSlope = (yAheadSlope - yBehindSlope) / (6 * SEG_LEN);
+  const yCamPos = sampleTrackY(state.posZ);
+  const yCarPos = sampleTrackY(playerWorldZForSlope);
+  const rawCamSlope = (yCarPos - yCamPos) / PLAYER_Z_OFFSET;
+  const rawCarSlope = (sampleTrackY(playerWorldZForSlope + 250) - sampleTrackY(playerWorldZForSlope - 150)) / 400;
   if (lockMode || !state.slopeInit) {
-    state.roadSlope = rawSlope;
+    state.camSlope = rawCamSlope;
+    state.carSlope = rawCarSlope;
+    state.roadSlope = rawCarSlope;
     state.slopeInit = true;
   } else {
-    state.roadSlope = lerp(state.roadSlope, rawSlope, clamp(dt * 5.2, 0, 1));
+    state.camSlope = lerp(state.camSlope, rawCamSlope, clamp(dt * 11.0, 0, 1));
+    state.carSlope = lerp(state.carSlope, rawCarSlope, clamp(dt * 16.0, 0, 1));
+    state.roadSlope = state.carSlope;
   }
 
-  // Uphill (roadSlope > 0) -> horizon drops down (more sky); Downhill (roadSlope < 0) -> horizon rises (valley opens up!)
-  const horizonShift = clamp(state.roadSlope * 0.21, -0.09, 0.09);
+  // Uphill (camSlope > 0) -> horizon drops down (more sky); Downhill (camSlope < 0) -> horizon rises (valley opens up!)
+  const horizonShift = clamp(state.camSlope * 0.31, -0.13, 0.11);
   const horizonPx = Math.round(H * (1.0 - (0.505 - horizonShift)));
   const horizonNorm = 1.0 - horizonPx / H;
   const pitchedSunPos = [ts.sunPos[0], ts.sunPos[1] + (horizonNorm - 0.505)];
@@ -2015,7 +2032,7 @@ function renderFrame(dt) {
   drawSkyLayer("skyline-resort", "skyline-resort-windows", resortW, 1.08, 72);
 
   // ---- PASS 2B: PSEUDO-3D ROAD LAYER -> UPLOAD TO WEBGL2 & ALPHA-BLEND ----
-  const { visibleSegs, carCenterX, carBaseY, carW } = renderRoadAndCollectSprites(ts, horizonPx);
+  const { visibleSegs, carCenterX, carBaseY, carW, carRoadScreenY, carRoadCenterX, carLaneScreenX } = renderRoadAndCollectSprites(ts, horizonPx);
   gl.bindTexture(gl.TEXTURE_2D, roadTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, roadCanvas);
   drawGLSprite(roadTex, 0, 0, W, H, [1, 1, 1], 1.0, 0.0, false, false, H);
@@ -2135,18 +2152,18 @@ function renderFrame(dt) {
   }
 
   // ---- PASS 2D: PLAYER WHITE CONVERTIBLE (MULTI-ANGLE SLOPE & STEERING) + EMISSIVE TAILLIGHT BLOOM ----
-  // Hysteresis on pitch & steering prevents chatter at threshold boundaries
+  // Hysteresis on wheelbase carSlope & steering prevents chatter while responding immediately to climbs/descents
   if (lockMode) {
-    state.carPitchMode = state.roadSlope > 0.08 ? "uphill" : (state.roadSlope < -0.08 ? "downhill" : "flat");
+    state.carPitchMode = state.carSlope > 0.045 ? "uphill" : (state.carSlope < -0.045 ? "downhill" : "flat");
     state.carSteerMode = state.steerTilt > 0.20 ? "right" : (state.steerTilt < -0.20 ? "left" : "straight");
   } else {
     if (state.carPitchMode === "uphill") {
-      if (state.roadSlope < 0.065) state.carPitchMode = state.roadSlope < -0.105 ? "downhill" : "flat";
+      if (state.carSlope < 0.030) state.carPitchMode = state.carSlope < -0.055 ? "downhill" : "flat";
     } else if (state.carPitchMode === "downhill") {
-      if (state.roadSlope > -0.065) state.carPitchMode = state.roadSlope > 0.105 ? "uphill" : "flat";
+      if (state.carSlope > -0.030) state.carPitchMode = state.carSlope > 0.055 ? "uphill" : "flat";
     } else {
-      if (state.roadSlope > 0.105) state.carPitchMode = "uphill";
-      else if (state.roadSlope < -0.105) state.carPitchMode = "downhill";
+      if (state.carSlope > 0.055) state.carPitchMode = "uphill";
+      else if (state.carSlope < -0.055) state.carPitchMode = "downhill";
     }
 
     if (state.carSteerMode === "right") {
@@ -2161,7 +2178,8 @@ function renderFrame(dt) {
 
   let targetCarName = "car-rear";
   let targetFlipX = false;
-  if (state.carSteerMode !== "straight" && (state.carPitchMode === "flat" || Math.abs(state.steerTilt) > 0.42)) {
+  const hardManualTurn = state.manualSteer && Math.abs(state.steerTilt) > 0.65;
+  if (state.carSteerMode !== "straight" && (state.carPitchMode === "flat" || (hardManualTurn && Math.abs(state.carSlope) < 0.14))) {
     targetCarName = "player-car-turn-right";
     targetFlipX = (state.carSteerMode === "left");
   } else if (state.carPitchMode === "uphill") {
@@ -2177,7 +2195,23 @@ function renderFrame(dt) {
     state.carPoseKey = nextPoseKey;
     state.carBlend = lockMode ? 1.0 : 0.0;
   } else if (state.carBlend < 1.0) {
-    state.carBlend = lockMode ? 1.0 : Math.min(1.0, state.carBlend + dt * 8.5);
+    state.carBlend = lockMode ? 1.0 : Math.min(1.0, state.carBlend + dt * 14.0);
+  }
+
+  if (window.__citypop) {
+    window.__citypop.lastFrame = {
+      camSlope: Number(state.camSlope.toFixed(4)),
+      carSlope: Number(state.carSlope.toFixed(4)),
+      carRoadScreenY: Number(carRoadScreenY.toFixed(1)),
+      carBaseY: Number(carBaseY.toFixed(1)),
+      carRoadCenterX: Number(carRoadCenterX.toFixed(1)),
+      carLaneScreenX: Number(carLaneScreenX.toFixed(1)),
+      carCenterX: Number(carCenterX.toFixed(1)),
+      horizonPx,
+      pose: targetCarName + (targetFlipX ? "|flip" : ""),
+      carPitchMode: state.carPitchMode,
+      carBlend: Number(state.carBlend.toFixed(2)),
+    };
   }
 
   const baseCarRefW = sprites["car-rear"] ? sprites["car-rear"].w : 240;
@@ -2192,7 +2226,7 @@ function renderFrame(dt) {
     if (!sp || alpha <= 0.01) return;
     // Slight vertical pitch modulation when turning on a slope
     const pitchSquash = spriteName === "player-car-turn-right"
-      ? clamp(1.0 - state.roadSlope * 0.22, 0.90, 1.12)
+      ? clamp(1.0 - state.carSlope * 0.24, 0.90, 1.12)
       : 1.0;
     const drawW = carW * (sp.w / baseCarRefW);
     const drawH = carW * (sp.h / baseCarRefW) * pitchSquash;
