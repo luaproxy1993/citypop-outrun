@@ -212,7 +212,9 @@ const lockMode = params.get("lock") === "1";
 const initBiome = params.has("biome") ? Math.max(0, Math.min(3, parseInt(params.get("biome"), 10) || 0)) : 0;
 const initPosSeg = params.has("posSeg") ? parseFloat(params.get("posSeg")) : null;
 const initTime = params.has("time") ? Math.max(0, Math.min(3, parseFloat(params.get("time")) || 0)) : 0;
-const initSteerParam = params.get("steer"); // optional "left" | "right" for QA
+const initSteerParam = params.get("steer"); // optional "left" | "right" | "slight-left" | "slight-right" for QA
+const initSteerValue = initSteerParam === "right" ? 0.68 : (initSteerParam === "left" ? -0.68
+  : (initSteerParam === "slight-right" ? 0.38 : (initSteerParam === "slight-left" ? -0.38 : 0.0)));
 function parseTrackSeed(raw) {
   if (!raw) return lockMode ? 19860814 : ((Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0);
   const n = Number(raw);
@@ -1320,14 +1322,15 @@ const state = {
   posZ: defaultPosZ,
   playerX: 0.0,
   targetX: 0.0,
-  steerTilt: initSteerParam === "right" ? 0.68 : (initSteerParam === "left" ? -0.68 : 0.0),
-  visualTurn: initSteerParam === "right" ? 0.68 : (initSteerParam === "left" ? -0.68 : 0.0),
+  steerTilt: initSteerValue,
+  visualTurn: initSteerValue,
   roadSlope: 0.0,
   camSlope: 0.0,
   carSlope: 0.0,
   slopeInit: false,
   carPitchMode: "flat",
-  carSteerMode: initSteerParam === "right" ? "right" : (initSteerParam === "left" ? "left" : "straight"),
+  carSteerMode: initSteerParam === "right" ? "hard-right" : (initSteerParam === "left" ? "hard-left"
+    : (initSteerParam === "slight-right" ? "slight-right" : (initSteerParam === "slight-left" ? "slight-left" : "straight"))),
   carPoseKey: "car-rear|0",
   prevCarPose: null,
   carBlend: 1.0,
@@ -2045,6 +2048,31 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
 // ============================================================
 // 10. MAIN RENDER LOOP (5-PASS WEBGL2 PIPELINE)
 // ============================================================
+// Three-tier / five-state steering: hard-left, slight-left, straight, slight-right, hard-right.
+function steerTierFor(mode, v) {
+  const a = Math.abs(v);
+  if (mode === "straight") return a > 0.20 ? 1 : 0;
+  if (mode === "slight-left" || mode === "slight-right") {
+    if (a > 0.62) return 2;
+    if (a < 0.13) return 0;
+    return 1;
+  }
+  // hard-*
+  if (a < 0.13) return 0;
+  if (a < 0.50) return 1;
+  return 2;
+}
+function nextSteerMode(mode, v) {
+  const tier = steerTierFor(mode, v);
+  if (tier === 0) return "straight";
+  const side = v >= 0 ? "right" : "left";
+  // Side change while still turning: use the slight tier on the new side first (never jump
+  // straight from one hard side to the other hard side).
+  const prevSide = mode.endsWith("right") ? "right" : (mode.endsWith("left") ? "left" : null);
+  if (prevSide && prevSide !== side) return "slight-" + side;
+  return (tier === 2 ? "hard-" : "slight-") + side;
+}
+
 function renderFrame(dt) {
   if (!assetsReady) return;
 
@@ -2152,14 +2180,18 @@ function renderFrame(dt) {
     state.steerTilt = lerp(state.steerTilt, clamp((state.playerX - prevX) * 45, -1, 1), clamp(dt * 8, 0, 1));
     const carCurveIdx = Math.floor(((state.posZ + PLAYER_Z_OFFSET) % trackLen) / SEG_LEN) % TOTAL_SEGS;
     const roadCurveNow = segments[carCurveIdx].curve;
-    const curveTurn = clamp(roadCurveNow * 0.36, -0.78, 0.78);
-    const targetVisualTurn = clamp(state.steerTilt + curveTurn, -1, 1);
-    state.visualTurn = lerp(state.visualTurn, targetVisualTurn, clamp(dt * 7.5, 0, 1));
+    // Softer road-curve contribution: ordinary bends / auto-cruise cornering stay in the
+    // slight-turn band (|visualTurn| < 0.62); only deliberate large steering reaches hard turns.
+    const curveTurn = clamp(roadCurveNow * 0.23, -0.50, 0.50);
+    let targetVisualTurn = clamp(state.steerTilt + curveTurn, -1, 1);
+    // AUTO CRUISE never slams into the hard-turn sprite: lane-change dodges + bends stay slight.
+    if (!state.manualSteer) targetVisualTurn = clamp(targetVisualTurn, -0.54, 0.54);
+    state.visualTurn = lerp(state.visualTurn, targetVisualTurn, clamp(dt * 6.5, 0, 1));
   } else {
     state.elapsed = 1.6;
     if (!initSteerParam) {
       const carCurveIdx = Math.floor(((state.posZ + PLAYER_Z_OFFSET) % trackLen) / SEG_LEN) % TOTAL_SEGS;
-      state.visualTurn = clamp(segments[carCurveIdx].curve * 0.36, -0.78, 0.78);
+      state.visualTurn = clamp(segments[carCurveIdx].curve * 0.23, -0.50, 0.50);
     }
   }
 
@@ -2392,7 +2424,11 @@ function renderFrame(dt) {
   // Hysteresis on wheelbase carSlope & steering prevents chatter while responding immediately to climbs/descents
   if (lockMode) {
     state.carPitchMode = state.carSlope > 0.045 ? "uphill" : (state.carSlope < -0.045 ? "downhill" : "flat");
-    state.carSteerMode = state.visualTurn > 0.18 ? "right" : (state.visualTurn < -0.18 ? "left" : "straight");
+    {
+      const av = Math.abs(state.visualTurn);
+      const side = state.visualTurn >= 0 ? "right" : "left";
+      state.carSteerMode = av > 0.62 ? "hard-" + side : (av > 0.20 ? "slight-" + side : "straight");
+    }
   } else {
     if (state.carPitchMode === "uphill") {
       if (state.carSlope < 0.030) state.carPitchMode = state.carSlope < -0.055 ? "downhill" : "flat";
@@ -2403,26 +2439,24 @@ function renderFrame(dt) {
       else if (state.carSlope < -0.055) state.carPitchMode = "downhill";
     }
 
-    if (state.carSteerMode === "right") {
-      if (state.visualTurn < 0.12) state.carSteerMode = state.visualTurn < -0.20 ? "left" : "straight";
-    } else if (state.carSteerMode === "left") {
-      if (state.visualTurn > -0.12) state.carSteerMode = state.visualTurn > 0.20 ? "right" : "straight";
-    } else {
-      if (state.visualTurn > 0.20) state.carSteerMode = "right";
-      else if (state.visualTurn < -0.20) state.carSteerMode = "left";
-    }
+    // 5-state steering with hysteresis:
+    //   straight -> slight : |v| > 0.20      slight -> straight : |v| < 0.13
+    //   slight   -> hard   : |v| > 0.62      hard   -> slight   : |v| < 0.50
+    state.carSteerMode = nextSteerMode(state.carSteerMode, state.visualTurn);
   }
 
-  // NOTE: player-car-turn-right.webp visually shows the car nose pointing UP-LEFT (left side visible,
-  // rear shifted right). Therefore:
-  //   - Turning LEFT  (carSteerMode === "left")  -> flipX = false (nose points LEFT!)
-  //   - Turning RIGHT (carSteerMode === "right") -> flipX = true  (mirrored: nose points RIGHT!)
+  // NOTE: player-car-turn-right.webp and player-car-turn-slight.webp both show the car nose
+  // pointing UP-LEFT (left side visible, rear shifted right). Therefore:
+  //   - Turning LEFT  (slight-left / hard-left)   -> flipX = false (nose points LEFT!)
+  //   - Turning RIGHT (slight-right / hard-right) -> flipX = true  (mirrored: nose points RIGHT!)
   let targetCarName = "car-rear";
   let targetFlipX = false;
+  const steerIsTurn = state.carSteerMode !== "straight";
+  const steerIsHard = state.carSteerMode === "hard-left" || state.carSteerMode === "hard-right";
   const hardManualTurn = state.manualSteer && Math.abs(state.visualTurn) > 0.55;
-  if (state.carSteerMode !== "straight" && (state.carPitchMode === "flat" || (hardManualTurn && Math.abs(state.carSlope) < 0.14))) {
-    targetCarName = "player-car-turn-right";
-    targetFlipX = (state.carSteerMode === "right");
+  if (steerIsTurn && (state.carPitchMode === "flat" || (hardManualTurn && Math.abs(state.carSlope) < 0.14))) {
+    targetCarName = steerIsHard ? "player-car-turn-right" : "player-car-turn-slight";
+    targetFlipX = state.carSteerMode.endsWith("right");
   } else if (state.carPitchMode === "uphill") {
     targetCarName = "player-car-uphill";
   } else if (state.carPitchMode === "downhill") {
@@ -2436,7 +2470,7 @@ function renderFrame(dt) {
     state.carPoseKey = nextPoseKey;
     state.carBlend = lockMode ? 1.0 : 0.0;
   } else if (state.carBlend < 1.0) {
-    state.carBlend = lockMode ? 1.0 : Math.min(1.0, state.carBlend + dt * 14.0);
+    state.carBlend = lockMode ? 1.0 : Math.min(1.0, state.carBlend + dt * 9.0);
   }
 
   if (window.__citypop) {
@@ -2472,7 +2506,7 @@ function renderFrame(dt) {
     const sp = sprites[spriteName] || sprites["car-rear"];
     if (!sp || alpha <= 0.01) return;
     // Slight vertical pitch modulation when turning on a slope
-    const pitchSquash = spriteName === "player-car-turn-right"
+    const pitchSquash = (spriteName === "player-car-turn-right" || spriteName === "player-car-turn-slight")
       ? clamp(1.0 - state.carSlope * 0.24, 0.90, 1.12)
       : 1.0;
     const drawW = carW * (sp.w / baseCarRefW);
@@ -2489,6 +2523,15 @@ function renderFrame(dt) {
       } else if (spriteName === "player-car-downhill") {
         lxL = cx + drawW * 0.17; lyL = cy + drawH * 0.67;
         lxR = cx + drawW * 0.83; lyR = lyL;
+      } else if (spriteName === "player-car-turn-slight") {
+        // Slight yaw: taillights stay close to the straight rear layout, shifted a touch toward the tail side
+        if (!flipX) {
+          lxL = cx + drawW * 0.20; lyL = cy + drawH * 0.55;
+          lxR = cx + drawW * 0.845; lyR = cy + drawH * 0.545;
+        } else {
+          lxL = cx + drawW * 0.155; lyL = cy + drawH * 0.545;
+          lxR = cx + drawW * 0.80; lyR = cy + drawH * 0.55;
+        }
       } else if (spriteName === "player-car-turn-right") {
         if (!flipX) {
           lxL = cx + drawW * 0.41; lyL = cy + drawH * 0.55;

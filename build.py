@@ -11,6 +11,7 @@ ASSET_NAMES = [
     "player-car-uphill",
     "player-car-downhill",
     "player-car-turn-right",
+    "player-car-turn-slight",
     "traffic-car",
     "palm-tall",
     "palm-lean",
