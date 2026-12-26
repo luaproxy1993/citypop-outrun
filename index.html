@@ -865,56 +865,64 @@ function buildTrack() {
   const FLOWER_POOL = ["bougainvillea", "flowers-lavender", "flowers-yellow"];
   const PALM_POOL = ["palm-tall", "palm-lean"];
 
-  // ---- RANDOMIZED C1-CLOSED OUTRUN ELEVATION PROFILE (TOTAL_SEGS = 640) ----
-  // Every hill feature is a smooth raised-cosine pulse 0.5*(1 - cos(2*pi*u)) (value=0 & dy/di=0 at both ends)
-  // combined with strictly periodic Fourier harmonics -> guaranteed C1/C2 closure across 639 -> 0!
-  const elevation = new Float64Array(TOTAL_SEGS);
-  const ph1 = hillRange(0, Math.PI * 2);
-  const ph2 = hillRange(0, Math.PI * 2);
-  for (let i = 0; i < TOTAL_SEGS; i++) {
-    const theta = (i / TOTAL_SEGS) * Math.PI * 2;
-    elevation[i] = Math.sin(theta * 2 + ph1) * 230 + Math.sin(theta * 3 + ph2) * 145;
+  // ---- PACED COASTAL ELEVATION: LONG FLAT CRUISE + SPARSE ACCENT HILLS (TOTAL_SEGS = 640) ----
+  // Mostly dead-flat coastal highway (y = 0). Each biome gets exactly ONE short, restrained
+  // elevation accent placed in the flat middle of that biome, clear of the start (seg 0-45),
+  // the 639 -> 0 lap seam and every biome boundary (+/- the transition ramp).
+  // Every accent is a compact-support C2 profile built from quintic smoothstep pieces
+  // (y = 0, dy = 0, d2y = 0 at both ends), so entering/leaving an accent never kinks.
+  const elevation = new Float64Array(TOTAL_SEGS); // all zeros = flat
+  const quintic = (t) => {
+    t = clamp(t, 0, 1);
+    return t * t * t * (t * (t * 6 - 15) + 10);
+  };
+  // Scenic Crest: quintic climb -> short level crest (sea / skyline view) -> quintic descent
+  const crestShape = (u) => {
+    if (u <= 0 || u >= 1) return 0;
+    if (u < 0.42) return quintic(u / 0.42);
+    if (u < 0.56) return 1;
+    return 1 - quintic((u - 0.56) / 0.44);
+  };
+  // Coastal Overpass Plateau: climb -> raised straight bridge deck -> descent
+  const plateauShape = (u) => {
+    if (u <= 0 || u >= 1) return 0;
+    if (u < 0.30) return quintic(u / 0.30);
+    if (u < 0.70) return 1;
+    return 1 - quintic((u - 0.70) / 0.30);
+  };
+  // Gentle Dip: shallow bay underpass, C2 bump 64*u^3*(1-u)^3 (peak 1 at u = 0.5)
+  const dipShape = (u) => {
+    if (u <= 0 || u >= 1) return 0;
+    const v = 1 - u;
+    return -(64 * u * u * u * v * v * v);
+  };
+  // peakK: measured peak |carSlope| ~= peakK * amp / len (used to pick amplitude for a target slope)
+  const HILL_KINDS = [
+    { type: "scenic-crest",      lenLo: 40, lenHi: 52, shape: crestShape,   peakK: 0.0220 },
+    { type: "overpass-plateau",  lenLo: 48, lenHi: 56, shape: plateauShape, peakK: 0.0309 },
+    { type: "gentle-dip",        lenLo: 36, lenHi: 46, shape: dipShape,     peakK: 0.0171 },
+  ];
+  const HILL_CENTERS = [92, 252, 412, 572]; // flat middle of each biome
+  const hillEvents = [];
+  for (let b = 0; b < 4; b++) {
+    const kind = HILL_KINDS[Math.floor(hillRng() * HILL_KINDS.length)];
+    const len = Math.round(hillRange(kind.lenLo, kind.lenHi));
+    const jitter = hillRange(-10, 10);
+    const start = Math.round(HILL_CENTERS[b] + jitter - len / 2);
+    const targetPeak = hillRange(0.17, 0.235);
+    const amp = targetPeak * len / kind.peakK;
+    for (let k = 0; k <= len; k++) {
+      elevation[start + k] = amp * kind.shape(k / len);
+    }
+    elevation[start] = 0;
+    elevation[start + len] = 0;
+    hillEvents.push({ biome: b, type: kind.type, start, end: start + len, len, amp: Math.round(amp) });
   }
 
-  const addHillPulse = (startSeg, spanSegs, amp) => {
-    const len = Math.max(20, Math.round(spanSegs));
-    for (let k = 0; k < len; k++) {
-      const idx = ((Math.round(startSeg) + k) % TOTAL_SEGS + TOTAL_SEGS) % TOTAL_SEGS;
-      const u = k / len;
-      elevation[idx] += amp * 0.5 * (1.0 - Math.cos(u * Math.PI * 2));
-    }
-  };
-
-  // Biome-specific randomized hill archetypes (crests, plunges, rolling hills, suspension bridge arch)
+  // Biome-specific randomized curve direction (kept from previous generator)
   const curveSignByBiome = [];
   for (let b = 0; b < 4; b++) {
-    const base = b * SEGS_PER_BIOME;
     curveSignByBiome.push(hillRng() < 0.5 ? 1 : -1);
-    if (b === 2) {
-      // Pink Ocean Overpass: sweeping suspension-bridge arch crest + gentle approach/exit
-      const archSpan = hillRange(78, 96);
-      const archStart = base + hillRange(22, 34);
-      addHillPulse(archStart, archSpan, hillRange(1080, 1380));
-      // Subtle approach dip before the bridge
-      addHillPulse(base + 114, 38, -hillRange(380, 560));
-    } else {
-      // Shuffle archetypes per biome so every session feels fresh yet dramatic
-      const archetype = Math.floor(hillRng() * 3);
-      if (archetype === 0) {
-        // Grand Blind Crest + Deep Coastal Plunge
-        addHillPulse(base + hillRange(8, 16), hillRange(54, 66), hillRange(1320, 1620));
-        addHillPulse(base + hillRange(78, 88), hillRange(50, 62), -hillRange(1020, 1360));
-      } else if (archetype === 1) {
-        // Deep Valley Dive -> Tall Panoramic Climb -> Quick Crest
-        addHillPulse(base + hillRange(8, 16), hillRange(48, 58), -hillRange(980, 1280));
-        addHillPulse(base + hillRange(70, 80), hillRange(56, 68), hillRange(1280, 1580));
-      } else {
-        // OutRun Rolling Hills Triple (crest -> dip -> crest)
-        addHillPulse(base + 8,  hillRange(42, 48), hillRange(1050, 1320));
-        addHillPulse(base + 56, hillRange(40, 46), -hillRange(860, 1140));
-        addHillPulse(base + 102, hillRange(44, 50), hillRange(1120, 1420));
-      }
-    }
   }
 
   for (let i = 0; i < TOTAL_SEGS; i++) {
@@ -1157,6 +1165,8 @@ function buildTrack() {
     bestCrestSeg,
     seamDeltaY: Number(Math.abs(segments[TOTAL_SEGS - 1].p2.world.y - segments[0].p1.world.y).toFixed(6)),
     seamDeltaSlope: Number(Math.abs(s639 - s0).toFixed(4)),
+    hillEvents,
+    flatSegs: (() => { let n = 0; for (let i = 0; i < TOTAL_SEGS; i++) { const y = segments[i].p1.world.y; const sl = (segments[i].p2.world.y - y) / SEG_LEN; if (y === 0 && sl === 0) n++; } return n; })(),
   };
 }
 buildTrack();
