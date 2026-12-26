@@ -30,6 +30,13 @@ ASSET_NAMES = [
     "traffic-car-coral",
     "skyline-resort",
     "skyline-resort-windows",
+    # V3.1 diversity assets (6)
+    "palm-curved",
+    "palm-fan-tall",
+    "coastal-tree-cluster",
+    "ocean-yacht",
+    "ocean-windsurfer",
+    "ocean-lighthouse",
 ]
 
 embedded = {}

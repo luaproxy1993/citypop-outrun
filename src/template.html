@@ -232,45 +232,45 @@ const BIOMES = [
     roadDark: [54, 62, 78], roadLight: [62, 70, 88],
     curbA: [228, 62, 54], curbB: [248, 246, 242],
     stripe: [246, 186, 56], edgeLine: [245, 245, 248],
-    leftGroundA: [24, 174, 218], leftGroundB: [32, 188, 232], // turquoise pool deck
-    rightGroundA: [36, 128, 66], rightGroundB: [44, 144, 76], // lush lawn
-    leftBorder: [236, 240, 244], rightBorder: [220, 218, 212],
+    leftGroundA: [34, 176, 216], leftGroundB: [44, 188, 228], // turquoise pool deck
+    rightGroundA: [64, 130, 86], rightGroundB: [74, 142, 96], // sunlit Nagai coastal lawn
+    leftBorder: [236, 240, 244], rightBorder: [232, 226, 216],
     leftLandAlpha: 1.0, rightLandAlpha: 1.0,
-    leftLandExtent: 1.0, rightLandExtent: 1.0,
-    poolShimmer: 1.0, beachFoam: 0.0,
+    leftLandExtent: 0.88, rightLandExtent: 0.72, // defined coastal seawall & bay glimpse
+    poolShimmer: 1.0, beachFoam: 0.45,
     roadWidthMult: 1.00, skylineScale: 1.02, skylineResortWeight: 0.00, pinkRoad: 0.0 },
   { id: "beach", name: "椰林沙滩", en: "PALM BEACH BAY",
     roadDark: [58, 64, 78], roadLight: [66, 72, 88],
     curbA: [224, 64, 56], curbB: [248, 244, 236],
     stripe: [248, 192, 62], edgeLine: [244, 242, 236],
-    leftGroundA: [234, 198, 138], leftGroundB: [224, 186, 124], // golden sand
-    rightGroundA: [42, 132, 70], rightGroundB: [50, 148, 80],
-    leftBorder: [244, 230, 200], rightBorder: [214, 208, 196],
+    leftGroundA: [234, 200, 144], leftGroundB: [224, 188, 132], // golden sand
+    rightGroundA: [72, 134, 86], rightGroundB: [82, 146, 96], // warm coastal turf
+    leftBorder: [244, 232, 206], rightBorder: [230, 224, 212],
     leftLandAlpha: 1.0, rightLandAlpha: 1.0,
-    leftLandExtent: 0.34, rightLandExtent: 1.0, // beach leaves open ocean visible far left!
+    leftLandExtent: 0.36, rightLandExtent: 0.56, // framed bay shoreline on both sides!
     poolShimmer: 0.0, beachFoam: 1.0,
     roadWidthMult: 1.00, skylineScale: 0.98, skylineResortWeight: 1.0, pinkRoad: 0.0 },
   { id: "causeway", name: "粉色高架", en: "PASTEL CAUSEWAY",
     roadDark: [220, 142, 174], roadLight: [232, 154, 186], // Mock C pink road
     curbA: [248, 234, 240], curbB: [236, 204, 218],
     stripe: [255, 250, 252], edgeLine: [255, 250, 252],
-    leftGroundA: [234, 198, 138], leftGroundB: [224, 186, 124], // fallback sand tint for smooth shoreline emergence
-    rightGroundA: [42, 132, 70], rightGroundB: [50, 148, 80],
+    leftGroundA: [234, 200, 144], leftGroundB: [224, 188, 132], // fallback sand tint for smooth shoreline taper
+    rightGroundA: [72, 134, 86], rightGroundB: [82, 146, 96],
     leftBorder: [248, 236, 242], rightBorder: [248, 236, 242],
     leftLandAlpha: 0.0, rightLandAlpha: 0.0,
     leftLandExtent: 0.0, rightLandExtent: 0.0,
-    poolShimmer: 0.0, beachFoam: 0.0,
+    poolShimmer: 0.0, beachFoam: 0.85,
     roadWidthMult: 0.94, skylineScale: 0.96, skylineResortWeight: 1.00, pinkRoad: 1.0 },
   { id: "park", name: "都会花坛", en: "BAYSIDE PARK",
     roadDark: [48, 56, 72], roadLight: [56, 64, 82],
     curbA: [236, 232, 226], curbB: [198, 194, 190],
     stripe: [248, 194, 68], edgeLine: [244, 244, 248],
-    leftGroundA: [34, 122, 66], leftGroundB: [42, 138, 76],
-    rightGroundA: [34, 122, 66], rightGroundB: [42, 138, 76],
-    leftBorder: [226, 222, 216], rightBorder: [226, 222, 216],
+    leftGroundA: [60, 126, 82], leftGroundB: [70, 138, 92],
+    rightGroundA: [60, 126, 82], rightGroundB: [70, 138, 92],
+    leftBorder: [232, 228, 220], rightBorder: [232, 228, 220],
     leftLandAlpha: 1.0, rightLandAlpha: 1.0,
-    leftLandExtent: 1.0, rightLandExtent: 1.0,
-    poolShimmer: 0.0, beachFoam: 0.0,
+    leftLandExtent: 0.78, rightLandExtent: 0.78, // promenade seawall overlooking bay
+    poolShimmer: 0.0, beachFoam: 0.55,
     roadWidthMult: 1.04, skylineScale: 1.16, skylineResortWeight: 0.0, pinkRoad: 0.0 }
 ];
 
@@ -819,14 +819,14 @@ async function initAssets() {
 // ============================================================
 // 5. PSEUDO-3D ROAD TRACK, SEAMLESS TRANSITIONS & ORGANIC SCENERY
 // ============================================================
-const SEG_LEN = 200;
+const SEG_LEN = 280;
 const ROAD_W = 2000;
 const CAMERA_H = 1040;
 const CAMERA_DEPTH = 0.86;
 const DRAW_DIST = 155;
-const SEGS_PER_BIOME = 160;
-const TRANSITION_LEN = 40; // 40-segment continuous smoothstep transition ramp!
-const TOTAL_SEGS = SEGS_PER_BIOME * 4; // 640 segments
+const SEGS_PER_BIOME = 320;
+const TRANSITION_LEN = 64; // 64-segment continuous smoothstep coastal peninsula transition!
+const TOTAL_SEGS = SEGS_PER_BIOME * 4; // 1280 segments (+100% track length)
 
 function smoothstep(edge0, edge1, x) {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
@@ -863,63 +863,116 @@ function buildTrack() {
   const hillRange = (lo, hi) => lo + hillRng() * (hi - lo);
   const pick = (arr) => arr[Math.floor(rng() * arr.length)];
   const FLOWER_POOL = ["bougainvillea", "flowers-lavender", "flowers-yellow"];
-  const PALM_POOL = ["palm-tall", "palm-lean"];
 
-  // ---- PACED COASTAL ELEVATION: LONG FLAT CRUISE + SPARSE ACCENT HILLS (TOTAL_SEGS = 640) ----
-  // Mostly dead-flat coastal highway (y = 0). Each biome gets exactly ONE short, restrained
-  // elevation accent placed in the flat middle of that biome, clear of the start (seg 0-45),
-  // the 639 -> 0 lap seam and every biome boundary (+/- the transition ramp).
-  // Every accent is a compact-support C2 profile built from quintic smoothstep pieces
-  // (y = 0, dy = 0, d2y = 0 at both ends), so entering/leaving an accent never kinks.
-  const elevation = new Float64Array(TOTAL_SEGS); // all zeros = flat
+  // Diverse weighted coastal tree pool (5 distinct silhouettes) — zero back-to-back repeats per side!
+  const TREE_WEIGHTED = [
+    { type: "palm-curved",          w: 0.24 },
+    { type: "palm-fan-tall",        w: 0.22 },
+    { type: "coastal-tree-cluster", w: 0.20 },
+    { type: "palm-lean",            w: 0.18 },
+    { type: "palm-tall",            w: 0.16 },
+  ];
+  let lastLeftTree = "";
+  let lastRightTree = "";
+  const pickTree = (side) => {
+    const prev = side < 0 ? lastLeftTree : lastRightTree;
+    let totalW = 0;
+    for (const item of TREE_WEIGHTED) {
+      if (item.type !== prev) totalW += item.w;
+    }
+    let r = rng() * totalW;
+    let chosen = TREE_WEIGHTED[0].type;
+    for (const item of TREE_WEIGHTED) {
+      if (item.type === prev) continue;
+      r -= item.w;
+      if (r <= 0) { chosen = item.type; break; }
+    }
+    if (side < 0) lastLeftTree = chosen;
+    else lastRightTree = chosen;
+    return chosen;
+  };
+
+  // Diverse sparse ocean landmarks/vessels — heavily reduces repetitive sailboats!
+  const OCEAN_WEIGHTED = [
+    { type: "ocean-yacht",      w: 0.34 },
+    { type: "ocean-windsurfer", w: 0.30 },
+    { type: "ocean-lighthouse", w: 0.18 },
+    { type: "sailboat",         w: 0.18 },
+  ];
+  let lastOceanProp = "";
+  let nextOceanAllowedSeg = 18;
+  const pickOceanProp = () => {
+    let totalW = 0;
+    for (const item of OCEAN_WEIGHTED) {
+      if (item.type !== lastOceanProp) totalW += item.w;
+    }
+    let r = rng() * totalW;
+    let chosen = OCEAN_WEIGHTED[0].type;
+    for (const item of OCEAN_WEIGHTED) {
+      if (item.type === lastOceanProp) continue;
+      r -= item.w;
+      if (r <= 0) { chosen = item.type; break; }
+    }
+    lastOceanProp = chosen;
+    return chosen;
+  };
+
+  // ---- PACED COASTAL ELEVATION: 25s+ LONG FLAT CRUISE + 2 SPARSE ACCENT HILLS (TOTAL_SEGS = 1280) ----
+  // At baseSpeed = 6200 and SEG_LEN = 280, cruise rate = 22.14 segs/sec (~57.8s full lap).
+  // Placing 2 restrained C2 accents (~88-100 segs = ~4.0-4.5s each) separated by ~545 flat segs
+  // yields ~24.6 seconds of dead-flat coastal cruising between every elevation accent,
+  // ~19s dead-flat start from seg 24, and ~85% pure flat road overall.
+  // All 4 biome transitions and the 1279 -> 0 lap seam remain 100% dead-flat.
+  const elevation = new Float64Array(TOTAL_SEGS);
   const quintic = (t) => {
     t = clamp(t, 0, 1);
     return t * t * t * (t * (t * 6 - 15) + 10);
   };
-  // Scenic Crest: quintic climb -> short level crest (sea / skyline view) -> quintic descent
   const crestShape = (u) => {
     if (u <= 0 || u >= 1) return 0;
     if (u < 0.42) return quintic(u / 0.42);
     if (u < 0.56) return 1;
     return 1 - quintic((u - 0.56) / 0.44);
   };
-  // Coastal Overpass Plateau: climb -> raised straight bridge deck -> descent
   const plateauShape = (u) => {
     if (u <= 0 || u >= 1) return 0;
     if (u < 0.30) return quintic(u / 0.30);
     if (u < 0.70) return 1;
     return 1 - quintic((u - 0.70) / 0.30);
   };
-  // Gentle Dip: shallow bay underpass, C2 bump 64*u^3*(1-u)^3 (peak 1 at u = 0.5)
   const dipShape = (u) => {
     if (u <= 0 || u >= 1) return 0;
     const v = 1 - u;
     return -(64 * u * u * u * v * v * v);
   };
-  // peakK: measured peak |carSlope| ~= peakK * amp / len (used to pick amplitude for a target slope)
+  const segScale = 200 / SEG_LEN; // keep world-space slope invariant to SEG_LEN
   const HILL_KINDS = [
-    { type: "scenic-crest",      lenLo: 40, lenHi: 52, shape: crestShape,   peakK: 0.0220 },
-    { type: "overpass-plateau",  lenLo: 48, lenHi: 56, shape: plateauShape, peakK: 0.0309 },
-    { type: "gentle-dip",        lenLo: 36, lenHi: 46, shape: dipShape,     peakK: 0.0171 },
+    { type: "scenic-crest",     lenLo: 86, lenHi: 100, shape: crestShape,   peakK: 0.0220 * segScale },
+    { type: "overpass-plateau", lenLo: 90, lenHi: 104, shape: plateauShape, peakK: 0.0309 * segScale },
+    { type: "gentle-dip",       lenLo: 82, lenHi: 96,  shape: dipShape,     peakK: 0.0171 * segScale },
   ];
-  const HILL_CENTERS = [92, 252, 412, 572]; // flat middle of each biome
+  // 2 well-spaced coastal elevation accents in Biome 1 (Palm Beach) and Biome 3 (Bayside Park)
+  const HILL_SLOTS = [
+    { biome: 1, center: 482 },
+    { biome: 3, center: 1122 },
+  ];
   const hillEvents = [];
-  for (let b = 0; b < 4; b++) {
+  for (const slot of HILL_SLOTS) {
     const kind = HILL_KINDS[Math.floor(hillRng() * HILL_KINDS.length)];
     const len = Math.round(hillRange(kind.lenLo, kind.lenHi));
-    const jitter = hillRange(-10, 10);
-    const start = Math.round(HILL_CENTERS[b] + jitter - len / 2);
-    const targetPeak = hillRange(0.17, 0.235);
+    const jitter = hillRange(-12, 12);
+    const start = Math.round(slot.center + jitter - len / 2);
+    const targetPeak = hillRange(0.165, 0.22);
     const amp = targetPeak * len / kind.peakK;
     for (let k = 0; k <= len; k++) {
       elevation[start + k] = amp * kind.shape(k / len);
     }
     elevation[start] = 0;
     elevation[start + len] = 0;
-    hillEvents.push({ biome: b, type: kind.type, start, end: start + len, len, amp: Math.round(amp) });
+    hillEvents.push({ biome: slot.biome, type: kind.type, start, end: start + len, len, amp: Math.round(amp) });
   }
 
-  // Biome-specific randomized curve direction (kept from previous generator)
+  // Biome-specific randomized curve direction
   const curveSignByBiome = [];
   for (let b = 0; b < 4; b++) {
     curveSignByBiome.push(hillRng() < 0.5 ? 1 : -1);
@@ -930,7 +983,7 @@ function buildTrack() {
     const biomeB = (biomeA + 1) % 4;
     const localI = i % SEGS_PER_BIOME;
 
-    // 40-segment transition ramp at the tail of each biome (localI 120..159)
+    // 64-segment continuous transition ramp at the tail of each biome (localI 256..319)
     const inTransition = localI >= (SEGS_PER_BIOME - TRANSITION_LEN);
     const rawT = inTransition ? (localI - (SEGS_PER_BIOME - TRANSITION_LEN)) / TRANSITION_LEN : 0.0;
     const blendT = smoothstep(0.0, 1.0, rawT);
@@ -938,12 +991,17 @@ function buildTrack() {
     const bA = BIOMES[biomeA];
     const bB = BIOMES[biomeB];
 
-    // Blend ground colors smartly: if one side is open water (landAlpha=0), inherit the landed biome's color so it never fades through mud/black!
     const blendSideGround = (colA, alphaA, colB, alphaB, t) => {
       if (alphaA < 0.01 && alphaB > 0.01) return colB.slice();
       if (alphaB < 0.01 && alphaA > 0.01) return colA.slice();
       return lerpRGB(colA, colB, t);
     };
+
+    const leftExtent = lerp(bA.leftLandExtent, bB.leftLandExtent, blendT);
+    const rightExtent = lerp(bA.rightLandExtent, bB.rightLandExtent, blendT);
+    // Keep land opaque while coastline smoothly tapers inward instead of ghosting semi-transparent green over water!
+    const leftAlpha = smoothstep(0.015, 0.09, leftExtent);
+    const rightAlpha = smoothstep(0.015, 0.09, rightExtent);
 
     const vis = {
       roadDark: lerpRGB(bA.roadDark, bB.roadDark, blendT),
@@ -958,10 +1016,10 @@ function buildTrack() {
       leftGroundB: blendSideGround(bA.leftGroundB, bA.leftLandAlpha, bB.leftGroundB, bB.leftLandAlpha, blendT),
       rightGroundA: blendSideGround(bA.rightGroundA, bA.rightLandAlpha, bB.rightGroundA, bB.rightLandAlpha, blendT),
       rightGroundB: blendSideGround(bA.rightGroundB, bA.rightLandAlpha, bB.rightGroundB, bB.rightLandAlpha, blendT),
-      leftLandAlpha: lerp(bA.leftLandAlpha, bB.leftLandAlpha, blendT),
-      rightLandAlpha: lerp(bA.rightLandAlpha, bB.rightLandAlpha, blendT),
-      leftLandExtent: lerp(bA.leftLandExtent, bB.leftLandExtent, blendT),
-      rightLandExtent: lerp(bA.rightLandExtent, bB.rightLandExtent, blendT),
+      leftLandAlpha: leftAlpha,
+      rightLandAlpha: rightAlpha,
+      leftLandExtent: leftExtent,
+      rightLandExtent: rightExtent,
       poolShimmer: lerp(bA.poolShimmer, bB.poolShimmer, blendT),
       beachFoam: lerp(bA.beachFoam, bB.beachFoam, blendT),
       roadWidthMult: lerp(bA.roadWidthMult, bB.roadWidthMult, blendT),
@@ -970,13 +1028,15 @@ function buildTrack() {
       skylineResortWeight: lerp(bA.skylineResortWeight, bB.skylineResortWeight, blendT),
     };
 
-    // Flowing OutRun curves (gently eased straight through transition gateways)
+    // Flowing OutRun curves across the 320-segment biome (straight through transition gateways)
     const cSign = curveSignByBiome[biomeA];
     let curve = 0;
-    if (localI >= 16 && localI < 58) {
-      curve = Math.sin(((localI - 16) / 42) * Math.PI) * (biomeA % 2 === 0 ? 1.50 : 1.38) * cSign;
-    } else if (localI >= 72 && localI < 114) {
-      curve = Math.sin(((localI - 72) / 42) * Math.PI) * (biomeA % 2 === 0 ? -1.28 : -1.42) * cSign;
+    if (localI >= 20 && localI < 86) {
+      curve = Math.sin(((localI - 20) / 66) * Math.PI) * (biomeA % 2 === 0 ? 1.55 : 1.42) * cSign;
+    } else if (localI >= 102 && localI < 168) {
+      curve = Math.sin(((localI - 102) / 66) * Math.PI) * (biomeA % 2 === 0 ? -1.38 : -1.48) * cSign;
+    } else if (localI >= 184 && localI < 242) {
+      curve = Math.sin(((localI - 184) / 58) * Math.PI) * (biomeA % 2 === 0 ? 1.18 : -1.15) * cSign;
     }
     const hill = elevation[i];
 
@@ -984,146 +1044,157 @@ function buildTrack() {
     let hasPalmShadow = false;
 
     // ---- LANDMARK GATEWAYS AT TRANSITIONS ----
-    if (localI === SEGS_PER_BIOME - TRANSITION_LEN + 14) {
-      // Dramatic 80s modernist white highway arch gateway spanning across the road!
+    if (localI === SEGS_PER_BIOME - TRANSITION_LEN + 20) {
       if (biomeA === 1 || biomeA === 2) {
-        // Entering Causeway (from Beach) & Exiting Causeway (into Bayside Park)
         props.push({ type: "bridge-arch", offset: 0, scale: 1.0, flip: false, centered: true });
       } else {
-        // Entering Beach or Poolside: twin welcome palm archway + retro BAYSIDE sign
-        props.push({ type: "palm-lean", offset: -1.36, scale: 1.62, flip: true });
-        props.push({ type: "palm-lean", offset: 1.36, scale: 1.62, flip: false });
+        props.push({ type: "palm-curved", offset: -1.42, scale: 1.52, flip: true });
+        props.push({ type: "palm-curved", offset: 1.42, scale: 1.52, flip: false });
         props.push({ type: "retro-sign", offset: 1.24, scale: 1.05, flip: false });
         hasPalmShadow = true;
       }
     }
-    if (localI === SEGS_PER_BIOME - 8) {
-      // Welcome sign right as the new biome settles in
+    if (localI === SEGS_PER_BIOME - 12) {
       if (biomeB === 3 || biomeB === 0) {
         props.push({ type: "retro-sign", offset: -1.26, scale: 1.0, flip: false });
       }
     }
 
-    // Active biome for organic prop spawning (smoothly cross-populates during transition!)
+    // Natural breathing cadence for roadside trees (clusters of 2-3 followed by scenic open ocean gaps)
+    const treeGroove = Math.sin(i * 0.145) + 0.35 * Math.cos(i * 0.063);
+    const allowTreeCluster = treeGroove > -0.25;
+
     const activeBiome = (inTransition && rng() < blendT) ? biomeB : biomeA;
 
     if (activeBiome === 0) {
-      // BIOME 0: POOLSIDE VILLA — layered resorts, pool villas, beach umbrellas, tri-color flowers & palms
-      if (localI % 11 === 2) {
+      // BIOME 0: POOLSIDE VILLA
+      if (localI % 18 === 4) {
         const bldg = (rng() < 0.55) ? "pool-villa" : "resort-hotel";
-        props.push({ type: bldg, offset: -randRange(1.75, 2.05), scale: randRange(1.38, 1.68), flip: rng() < 0.35 });
+        props.push({ type: bldg, offset: -randRange(1.75, 2.08), scale: randRange(1.36, 1.66), flip: rng() < 0.35 });
       }
-      if (localI % 7 === 4 && rng() < 0.78) {
+      if (localI % 11 === 6 && rng() < 0.72) {
         props.push({ type: "beach-umbrella", offset: -randRange(1.30, 1.56), scale: randRange(0.84, 1.08), flip: rng() < 0.5 });
       }
-      if (rng() < 0.36) {
-        const fl = pick(FLOWER_POOL);
-        props.push({ type: fl, offset: randRange(1.22, 1.46), scale: randRange(0.92, 1.26), flip: rng() < 0.5 });
+      if (rng() < 0.28) {
+        props.push({ type: pick(FLOWER_POOL), offset: randRange(1.22, 1.46), scale: randRange(0.90, 1.22), flip: rng() < 0.5 });
       }
-      if (localI % 5 === 1 || (rng() < 0.14)) {
-        props.push({ type: pick(PALM_POOL), offset: randRange(1.34, 1.68), scale: randRange(1.36, 1.72), flip: rng() < 0.3 });
+      if (allowTreeCluster && (localI % 7 === 1 || rng() < 0.08)) {
+        const t = pickTree(1);
+        const sMult = randRange(0.82, 1.18);
+        props.push({ type: t, offset: randRange(1.34, 1.72), scale: 1.48 * sMult, flip: rng() < 0.45 });
         hasPalmShadow = true;
       }
-      if (localI % 13 === 7) {
-        props.push({ type: "palm-tall", offset: -randRange(2.35, 2.75), scale: randRange(1.30, 1.55), flip: true });
+      if (localI % 19 === 9 && rng() < 0.75) {
+        const t = pickTree(-1);
+        props.push({ type: t, offset: -randRange(2.25, 2.65), scale: randRange(1.20, 1.50), flip: rng() < 0.5 });
       }
-      if (localI % 19 === 9) {
+      if (localI % 31 === 13) {
         props.push({ type: "retro-sign", offset: 1.22, scale: 0.96, flip: false });
       }
     } else if (activeBiome === 1) {
-      // BIOME 1: PALM BEACH BAY — golden sand, lifeguard towers, umbrellas, sailboats on ocean, coastal palms
-      if (localI % 24 === 6) {
+      // BIOME 1: PALM BEACH BAY
+      if (localI % 34 === 8) {
         props.push({ type: "lifeguard-tower", offset: -randRange(1.52, 1.78), scale: randRange(1.08, 1.24), flip: rng() < 0.35 });
       }
-      if (localI % 8 === 2 && rng() < 0.75) {
-        props.push({ type: "beach-umbrella", offset: -randRange(1.34, 1.82), scale: randRange(0.82, 1.06), flip: rng() < 0.5 });
+      if (localI % 12 === 3 && rng() < 0.70) {
+        props.push({ type: "beach-umbrella", offset: -randRange(1.34, 1.80), scale: randRange(0.82, 1.06), flip: rng() < 0.5 });
       }
-      if (localI % 15 === 10) {
-        // Sailboat gliding on the open left bay water!
-        props.push({ type: "sailboat", offset: -randRange(3.2, 4.4), scale: randRange(1.05, 1.42), flip: rng() < 0.5 });
+      if (allowTreeCluster && (localI % 8 === 2 || rng() < 0.07)) {
+        const t = pickTree(-1);
+        const sMult = randRange(0.82, 1.18);
+        props.push({ type: t, offset: -randRange(1.38, 1.76), scale: 1.42 * sMult, flip: rng() < 0.55 });
       }
-      if (localI % 6 === 1 || rng() < 0.12) {
-        props.push({ type: "palm-lean", offset: -randRange(1.38, 1.72), scale: randRange(1.34, 1.64), flip: true });
-      }
-      if (rng() < 0.32) {
+      if (rng() < 0.24) {
         const fl = rng() < 0.55 ? "bougainvillea" : "flowers-yellow";
-        props.push({ type: fl, offset: randRange(1.24, 1.48), scale: randRange(0.95, 1.24), flip: rng() < 0.5 });
+        props.push({ type: fl, offset: randRange(1.24, 1.48), scale: randRange(0.92, 1.20), flip: rng() < 0.5 });
       }
-      if (localI % 5 === 0) {
-        props.push({ type: pick(PALM_POOL), offset: randRange(1.36, 1.68), scale: randRange(1.38, 1.72), flip: rng() < 0.25 });
+      if (allowTreeCluster && localI % 7 === 0) {
+        const t = pickTree(1);
+        const sMult = randRange(0.82, 1.18);
+        props.push({ type: t, offset: randRange(1.36, 1.70), scale: 1.46 * sMult, flip: rng() < 0.45 });
         hasPalmShadow = true;
       }
-      if (localI % 21 === 14) {
-        props.push({ type: "resort-hotel", offset: randRange(2.15, 2.55), scale: randRange(1.30, 1.50), flip: true });
+      if (localI % 32 === 18) {
+        props.push({ type: "resort-hotel", offset: randRange(2.10, 2.48), scale: randRange(1.26, 1.46), flip: true });
       }
-      if (localI % 9 === 4) {
+      if (localI % 12 === 5) {
         props.push({ type: "lamp", offset: 1.18, scale: 1.0, flip: false });
       }
+      // Sparse varied ocean vessel/landmark on the open bay!
+      if (i >= nextOceanAllowedSeg && rng() < 0.45) {
+        const op = pickOceanProp();
+        const side = rng() < 0.68 ? -1 : 1;
+        const distOff = side < 0 ? -randRange(3.2, 4.8) : randRange(3.6, 5.2);
+        props.push({ type: op, offset: distOff, scale: randRange(0.92, 1.28), flip: rng() < 0.5, isOcean: true });
+        nextOceanAllowedSeg = i + Math.round(randRange(36, 58));
+      }
     } else if (activeBiome === 2) {
-      // BIOME 2: PASTEL CAUSEWAY — shimmering open ocean, sailboats both sides, twin lamps, breezy palms
-      if (localI % 8 === 0) {
+      // BIOME 2: PASTEL CAUSEWAY — open shimmering ocean with sparse varied yachts, windsurfers & lighthouse
+      if (localI % 10 === 0) {
         props.push({ type: "lamp", offset: -1.12, scale: 1.0, flip: true });
         props.push({ type: "lamp", offset: 1.12, scale: 1.0, flip: false });
       }
-      if (localI % 13 === 5) {
-        const side = rng() < 0.55 ? -1 : 1;
-        props.push({ type: "sailboat", offset: side * randRange(2.5, 4.2), scale: randRange(0.95, 1.45), flip: rng() < 0.5 });
+      if (i >= nextOceanAllowedSeg && rng() < 0.52) {
+        const op = pickOceanProp();
+        const side = rng() < 0.5 ? -1 : 1;
+        props.push({ type: op, offset: side * randRange(2.8, 4.8), scale: randRange(0.95, 1.32), flip: rng() < 0.5, isOcean: true });
+        nextOceanAllowedSeg = i + Math.round(randRange(34, 54));
       }
-      if (localI % 8 === 3 && !inTransition) {
-        props.push({ type: pick(PALM_POOL), offset: 1.20, scale: randRange(1.35, 1.58), flip: false });
-        hasPalmShadow = true;
-      }
-      // During transition out of causeway into park, only place flowers once embankment has emerged!
-      if (inTransition && blendT > 0.68 && rng() < (blendT - 0.5) * 0.9) {
+      if (inTransition && blendT > 0.68 && rng() < (blendT - 0.5) * 0.85) {
         props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.22, 1.38), scale: randRange(0.88, 1.12), flip: rng() < 0.5 });
         props.push({ type: pick(FLOWER_POOL), offset: randRange(1.22, 1.38), scale: randRange(0.88, 1.12), flip: rng() < 0.5 });
       }
     } else {
-      // BIOME 3: BAYSIDE FLOWER PARK — rich organic tri-color flower clusters, palm boulevard, lamps, hotels
-      if (rng() < 0.52) {
-        // Layered cluster on left
-        props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.20, 1.45), scale: randRange(0.92, 1.28), flip: rng() < 0.5 });
-        if (rng() < 0.38) {
-          props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.62, 1.98), scale: randRange(1.05, 1.35), flip: rng() < 0.5 });
+      // BIOME 3: BAYSIDE FLOWER PARK
+      if (rng() < 0.40) {
+        props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.20, 1.45), scale: randRange(0.90, 1.24), flip: rng() < 0.5 });
+        if (rng() < 0.30) {
+          props.push({ type: pick(FLOWER_POOL), offset: -randRange(1.62, 1.98), scale: randRange(1.02, 1.30), flip: rng() < 0.5 });
         }
       }
-      if (rng() < 0.52) {
-        // Layered cluster on right
-        props.push({ type: pick(FLOWER_POOL), offset: randRange(1.20, 1.45), scale: randRange(0.92, 1.28), flip: rng() < 0.5 });
-        if (rng() < 0.38) {
-          props.push({ type: pick(FLOWER_POOL), offset: randRange(1.62, 1.98), scale: randRange(1.05, 1.35), flip: rng() < 0.5 });
+      if (rng() < 0.40) {
+        props.push({ type: pick(FLOWER_POOL), offset: randRange(1.20, 1.45), scale: randRange(0.90, 1.24), flip: rng() < 0.5 });
+        if (rng() < 0.30) {
+          props.push({ type: pick(FLOWER_POOL), offset: randRange(1.62, 1.98), scale: randRange(1.02, 1.30), flip: rng() < 0.5 });
         }
       }
-      if (localI % 6 === 1) {
-        props.push({ type: pick(PALM_POOL), offset: -randRange(1.46, 1.78), scale: randRange(1.38, 1.72), flip: true });
-        props.push({ type: pick(PALM_POOL), offset: randRange(1.46, 1.78), scale: randRange(1.38, 1.72), flip: false });
+      if (allowTreeCluster && localI % 8 === 1) {
+        const tL = pickTree(-1);
+        const tR = pickTree(1);
+        props.push({ type: tL, offset: -randRange(1.46, 1.80), scale: 1.46 * randRange(0.82, 1.18), flip: rng() < 0.5 });
+        props.push({ type: tR, offset: randRange(1.46, 1.80), scale: 1.46 * randRange(0.82, 1.18), flip: rng() < 0.5 });
         hasPalmShadow = true;
       }
-      if (localI % 9 === 4) {
+      if (localI % 12 === 4) {
         props.push({ type: "lamp", offset: -1.16, scale: 1.0, flip: true });
         props.push({ type: "lamp", offset: 1.16, scale: 1.0, flip: false });
       }
-      if (localI % 23 === 11) {
+      if (localI % 34 === 15) {
         const side = rng() < 0.5 ? -1 : 1;
-        props.push({ type: "resort-hotel", offset: side * randRange(2.35, 2.75), scale: randRange(1.32, 1.55), flip: side > 0 });
+        props.push({ type: "resort-hotel", offset: side * randRange(2.35, 2.75), scale: randRange(1.30, 1.52), flip: side > 0 });
+      }
+      if (i >= nextOceanAllowedSeg && rng() < 0.30) {
+        const op = pickOceanProp();
+        const side = rng() < 0.5 ? -1 : 1;
+        props.push({ type: op, offset: side * randRange(4.8, 6.2), scale: randRange(0.95, 1.25), flip: rng() < 0.5, isOcean: true });
+        nextOceanAllowedSeg = i + Math.round(randRange(42, 66));
       }
     }
 
-    // Filter out any land props that would float on open water, or sailboats that would overlap emerged land
+    // Filter out land props on open water, and keep ocean props strictly in open water outside shoreline!
     for (let pi = props.length - 1; pi >= 0; pi--) {
       const pr = props[pi];
       if (pr.centered || pr.type === "lamp") continue;
       const sideAlpha = pr.offset < 0 ? vis.leftLandAlpha : vis.rightLandAlpha;
       const sideExtent = pr.offset < 0 ? vis.leftLandExtent : vis.rightLandExtent;
-      if (pr.type === "sailboat") {
-        // Keep sailboats strictly in open water!
-        if (sideAlpha > 0.25 && sideExtent > 0.5) props.splice(pi, 1);
+      const isOceanProp = pr.isOcean || pr.type === "sailboat" || pr.type === "ocean-yacht" || pr.type === "ocean-windsurfer" || pr.type === "ocean-lighthouse";
+      if (isOceanProp) {
+        const shoreEdgeMult = 1.08 + Math.pow(sideExtent, 1.3) * 4.8 + smoothstep(0.86, 1.0, sideExtent) * 30.0;
+        if (sideAlpha > 0.25 && Math.abs(pr.offset) < shoreEdgeMult + 0.65) props.splice(pi, 1);
       } else {
-        // Land props (flowers, palms, buildings, signs, umbrellas) require solid ground underneath!
         if (sideAlpha < 0.72) props.splice(pi, 1);
       }
     }
-    // Sort props per segment so background objects draw before foreground ones
     props.sort((a, b) => Math.abs(b.offset) - Math.abs(a.offset));
 
     segments.push({
@@ -1138,6 +1209,7 @@ function buildTrack() {
       hasPalmShadow
     });
   }
+
   let minY = Infinity, maxY = -Infinity;
   let maxSlope = -Infinity, minSlope = Infinity;
   let bestUphillSeg = 0, bestDownhillSeg = 0, bestCrestSeg = 0;
@@ -1151,10 +1223,41 @@ function buildTrack() {
     if (slope > maxSlope) { maxSlope = slope; bestUphillSeg = i; }
     if (slope < minSlope) { minSlope = slope; bestDownhillSeg = i; }
   }
-  const s639 = (segments[TOTAL_SEGS - 1].p2.world.y - segments[TOTAL_SEGS - 1].p1.world.y) / SEG_LEN;
+  const sLast = (segments[TOTAL_SEGS - 1].p2.world.y - segments[TOTAL_SEGS - 1].p1.world.y) / SEG_LEN;
   const s0 = (segments[0].p2.world.y - segments[0].p1.world.y) / SEG_LEN;
+
+  // Measure contiguous flat stretches (including wrap-around) in segments and real cruise seconds
+  const segsPerSec = 6200 / SEG_LEN;
+  const sortedHills = hillEvents.slice().sort((a, b) => a.start - b.start);
+  const flatStretches = [];
+  for (let h = 0; h < sortedHills.length; h++) {
+    const cur = sortedHills[h];
+    const nxt = sortedHills[(h + 1) % sortedHills.length];
+    const gapSegs = (nxt.start - cur.end + TOTAL_SEGS) % TOTAL_SEGS;
+    flatStretches.push({
+      fromSeg: cur.end,
+      toSeg: nxt.start,
+      segs: gapSegs,
+      seconds: Number((gapSegs / segsPerSec).toFixed(2)),
+    });
+  }
+  const flatSegs = (() => {
+    let n = 0;
+    for (let i = 0; i < TOTAL_SEGS; i++) {
+      const y = segments[i].p1.world.y;
+      const sl = (segments[i].p2.world.y - y) / SEG_LEN;
+      if (y === 0 && sl === 0) n++;
+    }
+    return n;
+  })();
+
   elevationStats = {
     seed: trackSeed,
+    totalSegs: TOTAL_SEGS,
+    segLen: SEG_LEN,
+    segsPerBiome: SEGS_PER_BIOME,
+    segsPerSec: Number(segsPerSec.toFixed(3)),
+    lapSeconds: Number((TOTAL_SEGS / segsPerSec).toFixed(2)),
     minY: Math.round(minY),
     maxY: Math.round(maxY),
     totalRange: Math.round(maxY - minY),
@@ -1164,9 +1267,11 @@ function buildTrack() {
     bestDownhillSeg,
     bestCrestSeg,
     seamDeltaY: Number(Math.abs(segments[TOTAL_SEGS - 1].p2.world.y - segments[0].p1.world.y).toFixed(6)),
-    seamDeltaSlope: Number(Math.abs(s639 - s0).toFixed(4)),
+    seamDeltaSlope: Number(Math.abs(sLast - s0).toFixed(4)),
     hillEvents,
-    flatSegs: (() => { let n = 0; for (let i = 0; i < TOTAL_SEGS; i++) { const y = segments[i].p1.world.y; const sl = (segments[i].p2.world.y - y) / SEG_LEN; if (y === 0 && sl === 0) n++; } return n; })(),
+    flatSegs,
+    flatPct: Number(((flatSegs / TOTAL_SEGS) * 100).toFixed(1)),
+    flatStretches,
   };
 }
 buildTrack();
@@ -1179,14 +1284,18 @@ function sampleTrackY(worldZ) {
   return lerp(segments[idx].p1.world.y, segments[idx].p2.world.y, pct);
 }
 
-// Peaceful multi-color 80s traffic cruise cars (mint green + coral red)
+// Peaceful multi-color 80s traffic cruise cars evenly spaced around the 1280-segment loop
 const traffic = [
-  { z: 18 * SEG_LEN,  offset: -0.44, speed: 3400, sprite: "traffic-car" },
-  { z: 112 * SEG_LEN, offset:  0.42, speed: 3150, sprite: "traffic-car-coral" },
-  { z: 205 * SEG_LEN, offset: -0.42, speed: 3500, sprite: "traffic-car-coral" },
-  { z: 310 * SEG_LEN, offset:  0.40, speed: 3250, sprite: "traffic-car" },
-  { z: 432 * SEG_LEN, offset: -0.44, speed: 3350, sprite: "traffic-car-coral" },
-  { z: 545 * SEG_LEN, offset:  0.44, speed: 3300, sprite: "traffic-car" },
+  { z: 22 * SEG_LEN,   offset: -0.44, speed: 3400, sprite: "traffic-car" },
+  { z: 148 * SEG_LEN,  offset:  0.42, speed: 3150, sprite: "traffic-car-coral" },
+  { z: 274 * SEG_LEN,  offset: -0.42, speed: 3500, sprite: "traffic-car-coral" },
+  { z: 405 * SEG_LEN,  offset:  0.40, speed: 3250, sprite: "traffic-car" },
+  { z: 535 * SEG_LEN,  offset: -0.44, speed: 3350, sprite: "traffic-car-coral" },
+  { z: 668 * SEG_LEN,  offset:  0.44, speed: 3300, sprite: "traffic-car" },
+  { z: 800 * SEG_LEN,  offset: -0.42, speed: 3420, sprite: "traffic-car" },
+  { z: 932 * SEG_LEN,  offset:  0.42, speed: 3200, sprite: "traffic-car-coral" },
+  { z: 1062 * SEG_LEN, offset: -0.44, speed: 3380, sprite: "traffic-car-coral" },
+  { z: 1188 * SEG_LEN, offset:  0.40, speed: 3280, sprite: "traffic-car" },
 ];
 
 // ============================================================
@@ -1212,6 +1321,7 @@ const state = {
   playerX: 0.0,
   targetX: 0.0,
   steerTilt: initSteerParam === "right" ? 0.68 : (initSteerParam === "left" ? -0.68 : 0.0),
+  visualTurn: initSteerParam === "right" ? 0.68 : (initSteerParam === "left" ? -0.68 : 0.0),
   roadSlope: 0.0,
   camSlope: 0.0,
   carSlope: 0.0,
@@ -1664,15 +1774,60 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
     const w1 = seg.p1.screen.w, w2 = seg.p2.screen.w;
     const rt = ts.roadTint;
 
-    // 1. CONTINUOUS SIDE GROUND (Smooth Shoreline Expansion — Zero 0.96 Pop!)
+    // 1. LAYERED HIROSHI NAGAI COASTAL SHORELINE (Grass -> Seawall -> Sand -> Surf Foam -> Shallow Turquoise -> Deep Sea)
+    // Gentle horizon distance fade prevents any razor-sharp horizontal green cut against the distant ocean!
+    const distMist = smoothstep(DRAW_DIST * 0.56, DRAW_DIST - 3, n);
+    const seaFarRGB = [ts.seaNear[0] * 255, ts.seaNear[1] * 255, ts.seaNear[2] * 255];
+    const wavePulse = 0.5 + 0.5 * Math.sin(state.elapsed * 2.2 + seg.index * 0.42);
+    const shallowColA = [76, 206, 224];
+    const shallowColB = [42, 168, 212];
+    const sandShelfCol = alt ? [232, 204, 152] : [224, 194, 142];
+    const seawallTopCol = alt ? [238, 234, 226] : [228, 224, 216];
+    const seawallLipCol = [174, 170, 162];
+
     if (v.leftLandAlpha > 0.015 && v.leftLandExtent > 0.01) {
-      const lgCol = alt ? v.leftGroundA : v.leftGroundB;
-      const effAlpha = clamp(v.leftLandAlpha * 1.25, 0, 1);
-      const leftSpanMult = 1.08 + Math.pow(v.leftLandExtent, 1.3) * 5.2 + smoothstep(0.85, 1.0, v.leftLandExtent) * 45.0;
+      const lgRaw = alt ? v.leftGroundA : v.leftGroundB;
+      const lgCol = lerpRGB(lgRaw, seaFarRGB, distMist * 0.58);
+      const effAlpha = clamp(v.leftLandAlpha, 0, 1) * (1.0 - distMist * 0.72);
+      const leftSpanMult = 1.08 + Math.pow(v.leftLandExtent, 1.3) * 4.8 + smoothstep(0.86, 1.0, v.leftLandExtent) * 30.0;
       const ox1 = v.leftLandExtent >= 0.999 ? 0 : Math.max(0, x1 - w1 * leftSpanMult);
       const ox2 = v.leftLandExtent >= 0.999 ? 0 : Math.max(0, x2 - w2 * leftSpanMult);
 
+      // Shallow turquoise coastal shoal & surf outside shoreline (drawn before land so edges stack cleanly)
+      if (ox1 > 0 || ox2 > 0) {
+        const shoalOuter1 = Math.max(0, ox1 - Math.max(6, w1 * 0.95));
+        const shoalOuter2 = Math.max(0, ox2 - Math.max(5, w2 * 0.95));
+        const shoalInner1 = Math.max(0, ox1 - Math.max(3, w1 * 0.42));
+        const shoalInner2 = Math.max(0, ox2 - Math.max(2.5, w2 * 0.42));
+        fillPoly4(ctx, shoalOuter1, y1, ox1, ox2, y2, shoalOuter2, rgbStr(shallowColB, rt, 0.36 * effAlpha));
+        fillPoly4(ctx, shoalInner1, y1, ox1, ox2, y2, shoalInner2, rgbStr(shallowColA, rt, 0.58 * effAlpha));
+
+        // Sandy coastal shelf along the water's edge
+        const sandW1 = Math.max(2.5, w1 * (0.20 + 0.12 * v.beachFoam));
+        const sandW2 = Math.max(2.0, w2 * (0.20 + 0.12 * v.beachFoam));
+        fillPoly4(ctx, Math.max(0, ox1 - sandW1), y1, ox1 + w1 * 0.04, ox2 + w2 * 0.04, y2, Math.max(0, ox2 - sandW2),
+                  rgbStr(lerpRGB(sandShelfCol, seaFarRGB, distMist * 0.5), rt, 0.92 * effAlpha));
+
+        // Animated white surf foam lapping the shoreline
+        const foamW1 = Math.max(1.8, w1 * (0.11 + 0.05 * wavePulse));
+        const foamW2 = Math.max(1.5, w2 * (0.11 + 0.05 * wavePulse));
+        const fx1 = Math.max(0, ox1 - sandW1);
+        const fx2 = Math.max(0, ox2 - sandW2);
+        fillPoly4(ctx, Math.max(0, fx1 - foamW1), y1, fx1 + foamW1 * 0.35, fx2 + foamW2 * 0.35, y2, Math.max(0, fx2 - foamW2),
+                  rgbStr([246, 251, 255], rt, (0.56 + 0.28 * wavePulse) * effAlpha));
+      }
+
+      // Main left ground (pool deck / golden sand / coastal grass)
       fillPoly4(ctx, ox1, y1, x1 - w1 * 1.06, x2 - w2 * 1.06, y2, ox2, rgbStr(lgCol, rt, effAlpha));
+
+      // Cream stone coastal seawall / promenade coping at the grass-to-shore edge (when not pure beach sand)
+      if (ox1 > 0 && v.beachFoam < 0.75) {
+        const wallW1 = Math.max(1.8, w1 * 0.10), wallW2 = Math.max(1.4, w2 * 0.10);
+        fillPoly4(ctx, ox1 - wallW1 * 0.35, y1, ox1 + wallW1, ox2 + wallW2, y2, ox2 - wallW2 * 0.35,
+                  rgbStr(seawallTopCol, rt, 0.92 * effAlpha));
+        fillPoly4(ctx, ox1 - wallW1 * 0.55, y1, ox1 - wallW1 * 0.15, ox2 - wallW2 * 0.15, y2, ox2 - wallW2 * 0.55,
+                  rgbStr(seawallLipCol, rt, 0.75 * effAlpha));
+      }
 
       if (v.poolShimmer > 0.05) {
         if (alt) {
@@ -1682,29 +1837,49 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
         fillPoly4(ctx, x1 - w1 * 1.24, y1, x1 - w1 * 1.06, x2 - w2 * 1.06, y2, x2 - w2 * 1.24,
                   rgbStr(v.leftBorder, rt, v.poolShimmer * effAlpha));
       }
-
-      const foamFadeL = 1.0 - smoothstep(0.86, 0.99, v.leftLandExtent);
-      if (foamFadeL > 0.01 && ox1 > 0) {
-        const foamW1 = Math.max(2, w1 * 0.16), foamW2 = Math.max(2, w2 * 0.16);
-        fillPoly4(ctx, ox1 - foamW1, y1, ox1 + foamW1 * 0.3, ox2 + foamW2 * 0.3, y2, ox2 - foamW2,
-                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha * foamFadeL));
-      }
     }
 
     if (v.rightLandAlpha > 0.015 && v.rightLandExtent > 0.01) {
-      const rgCol = alt ? v.rightGroundA : v.rightGroundB;
-      const effAlpha = clamp(v.rightLandAlpha * 1.25, 0, 1);
-      const rightSpanMult = 1.08 + Math.pow(v.rightLandExtent, 1.3) * 5.2 + smoothstep(0.85, 1.0, v.rightLandExtent) * 45.0;
+      const rgRaw = alt ? v.rightGroundA : v.rightGroundB;
+      const rgCol = lerpRGB(rgRaw, seaFarRGB, distMist * 0.58);
+      const effAlpha = clamp(v.rightLandAlpha, 0, 1) * (1.0 - distMist * 0.72);
+      const rightSpanMult = 1.08 + Math.pow(v.rightLandExtent, 1.3) * 4.8 + smoothstep(0.86, 1.0, v.rightLandExtent) * 30.0;
       const ox1 = v.rightLandExtent >= 0.999 ? W : Math.min(W, x1 + w1 * rightSpanMult);
       const ox2 = v.rightLandExtent >= 0.999 ? W : Math.min(W, x2 + w2 * rightSpanMult);
 
+      // Shallow turquoise bay water + sand shelf + surf foam along right embankment!
+      if (ox1 < W || ox2 < W) {
+        const shoalOuter1 = Math.min(W, ox1 + Math.max(6, w1 * 0.95));
+        const shoalOuter2 = Math.min(W, ox2 + Math.max(5, w2 * 0.95));
+        const shoalInner1 = Math.min(W, ox1 + Math.max(3, w1 * 0.42));
+        const shoalInner2 = Math.min(W, ox2 + Math.max(2.5, w2 * 0.42));
+        fillPoly4(ctx, ox1, y1, shoalOuter1, shoalOuter2, y2, ox2, rgbStr(shallowColB, rt, 0.36 * effAlpha));
+        fillPoly4(ctx, ox1, y1, shoalInner1, shoalInner2, y2, ox2, rgbStr(shallowColA, rt, 0.58 * effAlpha));
+
+        // Narrow golden sand / coastal berm shelf below seawall
+        const sandW1 = Math.max(2.5, w1 * 0.24), sandW2 = Math.max(2.0, w2 * 0.24);
+        fillPoly4(ctx, ox1 - w1 * 0.04, y1, Math.min(W, ox1 + sandW1), Math.min(W, ox2 + sandW2), y2, ox2 - w2 * 0.04,
+                  rgbStr(lerpRGB(sandShelfCol, seaFarRGB, distMist * 0.5), rt, 0.92 * effAlpha));
+
+        // Animated white surf foam band
+        const foamW1 = Math.max(1.8, w1 * (0.11 + 0.05 * wavePulse));
+        const foamW2 = Math.max(1.5, w2 * (0.11 + 0.05 * wavePulse));
+        const fx1 = Math.min(W, ox1 + sandW1);
+        const fx2 = Math.min(W, ox2 + sandW2);
+        fillPoly4(ctx, fx1 - foamW1 * 0.35, y1, Math.min(W, fx1 + foamW1), Math.min(W, fx2 + foamW2), y2, fx2 - foamW2 * 0.35,
+                  rgbStr([246, 251, 255], rt, (0.56 + 0.28 * wavePulse) * effAlpha));
+      }
+
+      // Main right coastal turf
       fillPoly4(ctx, x1 + w1 * 1.06, y1, ox1, ox2, y2, x2 + w2 * 1.06, rgbStr(rgCol, rt, effAlpha));
 
-      const foamFadeR = 1.0 - smoothstep(0.86, 0.99, v.rightLandExtent);
-      if (foamFadeR > 0.01 && ox1 < W) {
-        const foamW1 = Math.max(2, w1 * 0.16), foamW2 = Math.max(2, w2 * 0.16);
-        fillPoly4(ctx, ox1 - foamW1 * 0.3, y1, ox1 + foamW1, ox2 + foamW2, y2, ox2 - foamW2 * 0.3,
-                  rgbStr([244, 250, 255], rt, (alt ? 0.72 : 0.42) * effAlpha * foamFadeR));
+      // Cream stone seawall / coastal promenade border separating turf from beach & sea!
+      if (ox1 < W) {
+        const wallW1 = Math.max(2.0, w1 * 0.11), wallW2 = Math.max(1.6, w2 * 0.11);
+        fillPoly4(ctx, ox1 - wallW1, y1, ox1 + wallW1 * 0.35, ox2 + wallW2 * 0.35, y2, ox2 - wallW2,
+                  rgbStr(seawallTopCol, rt, 0.94 * effAlpha));
+        fillPoly4(ctx, ox1 + wallW1 * 0.15, y1, ox1 + wallW1 * 0.60, ox2 + wallW2 * 0.60, y2, ox2 + wallW2 * 0.15,
+                  rgbStr(seawallLipCol, rt, 0.78 * effAlpha));
       }
     }
 
@@ -1802,17 +1977,17 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
   const shakeX = state.bumpShake > 0.01 ? Math.sin(state.elapsed * 78) * state.bumpShake * 4.5 : 0;
   const shakeY = state.bumpShake > 0.01 ? Math.cos(state.elapsed * 64) * state.bumpShake * 2.2 : 0;
   const microSuspY = Math.sin(state.elapsed * 16.0) * 1.1 + shakeY;
-  const carCenterX = carLaneScreenX + state.steerTilt * 8 + shakeX;
+  const carCenterX = carLaneScreenX + state.visualTurn * 7 + shakeX;
   const carBaseY = clamp(carRoadScreenY, H * 0.78, H * 0.912) + microSuspY;
   const carW = W * 0.52;
 
   ctx.save();
   ctx.fillStyle = `rgba(6, 10, 24, ${(0.56 - ts.tailGlow * 0.1).toFixed(2)})`;
   ctx.beginPath();
-  const shadowRx = carW * (0.50 + Math.abs(state.steerTilt) * 0.04);
+  const shadowRx = carW * (0.50 + Math.abs(state.visualTurn) * 0.04);
   // Downhill (carSlope < 0) shows more ground plane -> taller shadow; Uphill (carSlope > 0) foreshortens ground -> flatter shadow
   const shadowRy = 15 + clamp(-state.carSlope * 10.0, -3.5, 4.5);
-  ctx.ellipse(carCenterX + 8 - state.steerTilt * 5, carBaseY - 3, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+  ctx.ellipse(carCenterX + 8 - state.visualTurn * 5, carBaseY - 3, shadowRx, shadowRy, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (ts.tailGlow > 0.18) {
@@ -1942,8 +2117,17 @@ function renderFrame(dt) {
     }
 
     state.steerTilt = lerp(state.steerTilt, clamp((state.playerX - prevX) * 45, -1, 1), clamp(dt * 8, 0, 1));
+    const carCurveIdx = Math.floor(((state.posZ + PLAYER_Z_OFFSET) % trackLen) / SEG_LEN) % TOTAL_SEGS;
+    const roadCurveNow = segments[carCurveIdx].curve;
+    const curveTurn = clamp(roadCurveNow * 0.36, -0.78, 0.78);
+    const targetVisualTurn = clamp(state.steerTilt + curveTurn, -1, 1);
+    state.visualTurn = lerp(state.visualTurn, targetVisualTurn, clamp(dt * 7.5, 0, 1));
   } else {
     state.elapsed = 1.6;
+    if (!initSteerParam) {
+      const carCurveIdx = Math.floor(((state.posZ + PLAYER_Z_OFFSET) % trackLen) / SEG_LEN) % TOTAL_SEGS;
+      state.visualTurn = clamp(segments[carCurveIdx].curve * 0.36, -0.78, 0.78);
+    }
   }
 
   const baseIdx = Math.floor(state.posZ / SEG_LEN) % TOTAL_SEGS;
@@ -2136,9 +2320,15 @@ function renderFrame(dt) {
         targetW = w1 * 0.58 * pr.scale; sinkFrac = 0.08;
       }
       else if (pr.type === "palm-tall" || pr.type === "palm-lean") { targetW = w1 * 0.40 * pr.scale; sinkFrac = 0.02; }
+      else if (pr.type === "palm-curved")      { targetW = w1 * 0.50 * pr.scale; sinkFrac = 0.03; }
+      else if (pr.type === "palm-fan-tall")    { targetW = w1 * 0.34 * pr.scale; sinkFrac = 0.02; }
+      else if (pr.type === "coastal-tree-cluster") { targetW = w1 * 0.66 * pr.scale; sinkFrac = 0.06; }
       else if (pr.type === "beach-umbrella")   { targetW = w1 * 0.42 * pr.scale; sinkFrac = 0.05; }
       else if (pr.type === "lifeguard-tower")  { targetW = w1 * 0.48 * pr.scale; sinkFrac = 0.04; }
-      else if (pr.type === "sailboat")         { targetW = w1 * 0.62 * pr.scale; sinkFrac = 0.04; }
+      else if (pr.type === "sailboat")         { targetW = w1 * 0.60 * pr.scale; sinkFrac = 0.05; }
+      else if (pr.type === "ocean-yacht")      { targetW = w1 * 0.96 * pr.scale; sinkFrac = 0.08; }
+      else if (pr.type === "ocean-windsurfer") { targetW = w1 * 0.44 * pr.scale; sinkFrac = 0.06; }
+      else if (pr.type === "ocean-lighthouse") { targetW = w1 * 0.88 * pr.scale; sinkFrac = 0.08; }
       else if (pr.type === "retro-sign")       { targetW = w1 * 0.36 * pr.scale; sinkFrac = 0.02; }
 
       const targetH = targetW * (sp.h / sp.w);
@@ -2165,7 +2355,7 @@ function renderFrame(dt) {
   // Hysteresis on wheelbase carSlope & steering prevents chatter while responding immediately to climbs/descents
   if (lockMode) {
     state.carPitchMode = state.carSlope > 0.045 ? "uphill" : (state.carSlope < -0.045 ? "downhill" : "flat");
-    state.carSteerMode = state.steerTilt > 0.20 ? "right" : (state.steerTilt < -0.20 ? "left" : "straight");
+    state.carSteerMode = state.visualTurn > 0.18 ? "right" : (state.visualTurn < -0.18 ? "left" : "straight");
   } else {
     if (state.carPitchMode === "uphill") {
       if (state.carSlope < 0.030) state.carPitchMode = state.carSlope < -0.055 ? "downhill" : "flat";
@@ -2177,21 +2367,25 @@ function renderFrame(dt) {
     }
 
     if (state.carSteerMode === "right") {
-      if (state.steerTilt < 0.14) state.carSteerMode = state.steerTilt < -0.24 ? "left" : "straight";
+      if (state.visualTurn < 0.12) state.carSteerMode = state.visualTurn < -0.20 ? "left" : "straight";
     } else if (state.carSteerMode === "left") {
-      if (state.steerTilt > -0.14) state.carSteerMode = state.steerTilt > 0.24 ? "right" : "straight";
+      if (state.visualTurn > -0.12) state.carSteerMode = state.visualTurn > 0.20 ? "right" : "straight";
     } else {
-      if (state.steerTilt > 0.24) state.carSteerMode = "right";
-      else if (state.steerTilt < -0.24) state.carSteerMode = "left";
+      if (state.visualTurn > 0.20) state.carSteerMode = "right";
+      else if (state.visualTurn < -0.20) state.carSteerMode = "left";
     }
   }
 
+  // NOTE: player-car-turn-right.webp visually shows the car nose pointing UP-LEFT (left side visible,
+  // rear shifted right). Therefore:
+  //   - Turning LEFT  (carSteerMode === "left")  -> flipX = false (nose points LEFT!)
+  //   - Turning RIGHT (carSteerMode === "right") -> flipX = true  (mirrored: nose points RIGHT!)
   let targetCarName = "car-rear";
   let targetFlipX = false;
-  const hardManualTurn = state.manualSteer && Math.abs(state.steerTilt) > 0.65;
+  const hardManualTurn = state.manualSteer && Math.abs(state.visualTurn) > 0.55;
   if (state.carSteerMode !== "straight" && (state.carPitchMode === "flat" || (hardManualTurn && Math.abs(state.carSlope) < 0.14))) {
     targetCarName = "player-car-turn-right";
-    targetFlipX = (state.carSteerMode === "left");
+    targetFlipX = (state.carSteerMode === "right");
   } else if (state.carPitchMode === "uphill") {
     targetCarName = "player-car-uphill";
   } else if (state.carPitchMode === "downhill") {
@@ -2220,6 +2414,11 @@ function renderFrame(dt) {
       horizonPx,
       pose: targetCarName + (targetFlipX ? "|flip" : ""),
       carPitchMode: state.carPitchMode,
+      carSteerMode: state.carSteerMode,
+      flipX: targetFlipX,
+      steerTilt: Number(state.steerTilt.toFixed(3)),
+      visualTurn: Number(state.visualTurn.toFixed(3)),
+      roadCurve: Number(segments[Math.floor(((state.posZ + PLAYER_Z_OFFSET) % trackLen) / SEG_LEN) % TOTAL_SEGS].curve.toFixed(3)),
       carBlend: Number(state.carBlend.toFixed(2)),
     };
   }
