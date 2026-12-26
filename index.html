@@ -1717,6 +1717,27 @@ function fillPoly4(ctx, x1a, y1, x1b, x2b, y2, x2a, color) {
   ctx.fill();
 }
 
+// Perspective-correct projection of a point pct (0..1) along segment segIdx, at camera depth camDz.
+// World y, curve offset and road width are linear in world Z within a segment, so lerping them
+// and projecting with the true 1/z gives the exact point on the projected 3D road line.
+let frameCamGroundY = 0; // camera ground height (playerY) of the current frame, shared with NPC projection
+
+function projectRoadPointAt(segIdx, pct, camDz, horizonPx, camGroundY) {
+  const seg = segments[segIdx];
+  const nextSeg = segments[(segIdx + 1) % TOTAL_SEGS];
+  const worldY = lerp(seg.p1.world.y, seg.p2.world.y, pct);
+  const curveOff = lerp(seg.curveX1, seg.curveX2, pct);
+  const widthMult = lerp(seg.vis.roadWidthMult, nextSeg.vis.roadWidthMult, pct);
+  const scale = CAMERA_DEPTH / Math.max(10, camDz);
+  const camX = state.playerX * ROAD_W - curveOff;
+  return {
+    scale,
+    x: W * 0.5 + scale * (seg.p1.world.x - camX) * W * 0.5,
+    y: horizonPx - scale * (worldY - (camGroundY + CAMERA_H)) * H * 0.46,
+    w: scale * ROAD_W * widthMult * W * 0.5,
+  };
+}
+
 function renderRoadAndCollectSprites(ts, horizonPx) {
   const ctx = roadCtx;
   ctx.clearRect(0, 0, W, H);
@@ -1726,6 +1747,7 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
   const basePct = (state.posZ % SEG_LEN) / SEG_LEN;
   const baseSeg = segments[baseIdx];
   const playerY = lerp(baseSeg.p1.world.y, baseSeg.p2.world.y, basePct);
+  frameCamGroundY = playerY;
 
   let x = 0;
   let dx = -(baseSeg.curve * basePct);
@@ -1751,6 +1773,11 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
       pt.screen.w = scale * ROAD_W * widthMult * W * 0.5;
     };
 
+    // Record the accumulated curve offset at both segment ends so any sub-segment point
+    // can be re-projected exactly (perspective-correct) instead of screen-lerped.
+    seg.curveX1 = x;
+    seg.curveX2 = x + dx;
+    seg.projCamZ = camZ;
     project(seg.p1, state.playerX * ROAD_W - x, v.roadWidthMult);
     project(seg.p2, state.playerX * ROAD_W - x - dx, nextV.roadWidthMult);
 
@@ -1969,14 +1996,20 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
   const carSegIdx = Math.floor(playerWorldZ / SEG_LEN) % TOTAL_SEGS;
   const carSegPct = (playerWorldZ % SEG_LEN) / SEG_LEN;
   const carSeg = segments[carSegIdx];
-  const carRoadCenterX = lerp(carSeg.p1.screen.x, carSeg.p2.screen.x, carSegPct);
-  const carRoadScreenY = lerp(carSeg.p1.screen.y, carSeg.p2.screen.y, carSegPct);
-  const carRoadHalfW = lerp(carSeg.p1.screen.w, carSeg.p2.screen.w, carSegPct);
+  // Perspective-correct ground point: interpolate WORLD-space height / curve offset / width
+  // linearly along the segment, then project once with the exact camera depth
+  // (player car is always PLAYER_Z_OFFSET ahead of the camera). Screen-space lerp of
+  // already-projected endpoints is non-linear in 1/z and caused a per-segment sawtooth jitter.
+  const carProj = projectRoadPointAt(carSegIdx, carSegPct, PLAYER_Z_OFFSET, horizonPx, playerY);
+  const carRoadCenterX = carProj.x;
+  const carRoadScreenY = carProj.y;
+  const carRoadHalfW = carProj.w;
   const carLaneScreenX = carRoadCenterX + state.playerX * carRoadHalfW;
 
   const shakeX = state.bumpShake > 0.01 ? Math.sin(state.elapsed * 78) * state.bumpShake * 4.5 : 0;
   const shakeY = state.bumpShake > 0.01 ? Math.cos(state.elapsed * 64) * state.bumpShake * 2.2 : 0;
-  const microSuspY = Math.sin(state.elapsed * 16.0) * 1.1 + shakeY;
+  // No idle suspension bob: normal cruising stays perfectly steady; only a collision bump shakes.
+  const microSuspY = shakeY;
   const carCenterX = carLaneScreenX + state.visualTurn * 7 + shakeX;
   const carBaseY = clamp(carRoadScreenY, H * 0.78, H * 0.912) + microSuspY;
   const carW = W * 0.52;
@@ -2168,7 +2201,8 @@ function renderFrame(dt) {
 
   // Uphill (camSlope > 0) -> horizon drops down (more sky); Downhill (camSlope < 0) -> horizon rises (valley opens up!)
   const horizonShift = clamp(state.camSlope * 0.31, -0.13, 0.11);
-  const horizonPx = Math.round(H * (1.0 - (0.505 - horizonShift)));
+  // Sub-pixel horizon: rounding to whole pixels made the horizon (and everything projected from it) stair-step by 1-2px on hills.
+  const horizonPx = H * (1.0 - (0.505 - horizonShift));
   const horizonNorm = 1.0 - horizonPx / H;
   const pitchedSunPos = [ts.sunPos[0], ts.sunPos[1] + (horizonNorm - 0.505)];
 
@@ -2254,9 +2288,12 @@ function renderFrame(dt) {
   const drawTrafficCar = (tc, seg, tcPct, alpha = 1.0) => {
     const sp = sprites[tc.sprite] || sprites["traffic-car"];
     if (!sp) return;
-    const sx = lerp(seg.p1.screen.x, seg.p2.screen.x, tcPct);
-    const sy = lerp(seg.p1.screen.y, seg.p2.screen.y, tcPct);
-    const sw = lerp(seg.p1.screen.w, seg.p2.screen.w, tcPct);
+    // Perspective-correct sub-segment placement (same fix as the player car).
+    const tcCamDz = ((tc.z - state.posZ) % trackLen + trackLen) % trackLen;
+    const tcProj = projectRoadPointAt(seg.index, tcPct, tcCamDz, horizonPx, frameCamGroundY);
+    const sx = tcProj.x;
+    const sy = tcProj.y;
+    const sw = tcProj.w;
     const tcSlope = (seg.p2.world.y - seg.p1.world.y) / SEG_LEN;
     const slopeScaleY = clamp(1.0 - tcSlope * 0.28, 0.84, 1.18);
     const tw = sw * 0.52;
@@ -2408,6 +2445,7 @@ function renderFrame(dt) {
       carSlope: Number(state.carSlope.toFixed(4)),
       carRoadScreenY: Number(carRoadScreenY.toFixed(1)),
       carBaseY: Number(carBaseY.toFixed(1)),
+      precise: { carRoadScreenY, carBaseY, carRoadCenterX, carLaneScreenX, carCenterX, horizonPx, posZ: state.posZ, playerX: state.playerX, bumpShake: state.bumpShake, camSlope: state.camSlope, H, W },
       carRoadCenterX: Number(carRoadCenterX.toFixed(1)),
       carLaneScreenX: Number(carLaneScreenX.toFixed(1)),
       carCenterX: Number(carCenterX.toFixed(1)),
@@ -2547,6 +2585,7 @@ window.__citypop = {
   sampleTrackY,
   state,
   traffic,
+  stepFrame: (dt) => renderFrame(dt),
   PLAYER_Z_OFFSET,
   CAR_LEN_Z,
   MIN_LAT_DIST,
