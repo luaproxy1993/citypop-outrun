@@ -8,6 +8,9 @@ OUT_HTML = os.path.join(BASE, "index.html")
 ASSET_NAMES = [
     # V2 verified assets (8)
     "car-rear",
+    "player-car-uphill",
+    "player-car-downhill",
+    "player-car-turn-right",
     "traffic-car",
     "palm-tall",
     "palm-lean",

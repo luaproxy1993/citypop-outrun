@@ -212,6 +212,19 @@ const lockMode = params.get("lock") === "1";
 const initBiome = params.has("biome") ? Math.max(0, Math.min(3, parseInt(params.get("biome"), 10) || 0)) : 0;
 const initPosSeg = params.has("posSeg") ? parseFloat(params.get("posSeg")) : null;
 const initTime = params.has("time") ? Math.max(0, Math.min(3, parseFloat(params.get("time")) || 0)) : 0;
+const initSteerParam = params.get("steer"); // optional "left" | "right" for QA
+function parseTrackSeed(raw) {
+  if (!raw) return lockMode ? 19860814 : ((Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0);
+  const n = Number(raw);
+  if (Number.isFinite(n)) return (Math.floor(n) >>> 0);
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+const trackSeed = parseTrackSeed(params.get("seed"));
 
 
 const BIOMES = [
@@ -840,14 +853,69 @@ function mulberry32(seed) {
 }
 
 const segments = [];
+let elevationStats = {};
 
 function buildTrack() {
   segments.length = 0;
   const rng = mulberry32(19860814);
+  const hillRng = mulberry32((trackSeed ^ 0x9E3779B9) >>> 0);
   const randRange = (lo, hi) => lo + rng() * (hi - lo);
+  const hillRange = (lo, hi) => lo + hillRng() * (hi - lo);
   const pick = (arr) => arr[Math.floor(rng() * arr.length)];
   const FLOWER_POOL = ["bougainvillea", "flowers-lavender", "flowers-yellow"];
   const PALM_POOL = ["palm-tall", "palm-lean"];
+
+  // ---- RANDOMIZED C1-CLOSED OUTRUN ELEVATION PROFILE (TOTAL_SEGS = 640) ----
+  // Every hill feature is a smooth raised-cosine pulse 0.5*(1 - cos(2*pi*u)) (value=0 & dy/di=0 at both ends)
+  // combined with strictly periodic Fourier harmonics -> guaranteed C1/C2 closure across 639 -> 0!
+  const elevation = new Float64Array(TOTAL_SEGS);
+  const ph1 = hillRange(0, Math.PI * 2);
+  const ph2 = hillRange(0, Math.PI * 2);
+  for (let i = 0; i < TOTAL_SEGS; i++) {
+    const theta = (i / TOTAL_SEGS) * Math.PI * 2;
+    elevation[i] = Math.sin(theta * 2 + ph1) * 230 + Math.sin(theta * 3 + ph2) * 145;
+  }
+
+  const addHillPulse = (startSeg, spanSegs, amp) => {
+    const len = Math.max(20, Math.round(spanSegs));
+    for (let k = 0; k < len; k++) {
+      const idx = ((Math.round(startSeg) + k) % TOTAL_SEGS + TOTAL_SEGS) % TOTAL_SEGS;
+      const u = k / len;
+      elevation[idx] += amp * 0.5 * (1.0 - Math.cos(u * Math.PI * 2));
+    }
+  };
+
+  // Biome-specific randomized hill archetypes (crests, plunges, rolling hills, suspension bridge arch)
+  const curveSignByBiome = [];
+  for (let b = 0; b < 4; b++) {
+    const base = b * SEGS_PER_BIOME;
+    curveSignByBiome.push(hillRng() < 0.5 ? 1 : -1);
+    if (b === 2) {
+      // Pink Ocean Overpass: sweeping suspension-bridge arch crest + gentle approach/exit
+      const archSpan = hillRange(78, 96);
+      const archStart = base + hillRange(22, 34);
+      addHillPulse(archStart, archSpan, hillRange(1080, 1380));
+      // Subtle approach dip before the bridge
+      addHillPulse(base + 114, 38, -hillRange(380, 560));
+    } else {
+      // Shuffle archetypes per biome so every session feels fresh yet dramatic
+      const archetype = Math.floor(hillRng() * 3);
+      if (archetype === 0) {
+        // Grand Blind Crest + Deep Coastal Plunge
+        addHillPulse(base + hillRange(8, 16), hillRange(54, 66), hillRange(1320, 1620));
+        addHillPulse(base + hillRange(78, 88), hillRange(50, 62), -hillRange(1020, 1360));
+      } else if (archetype === 1) {
+        // Deep Valley Dive -> Tall Panoramic Climb -> Quick Crest
+        addHillPulse(base + hillRange(8, 16), hillRange(48, 58), -hillRange(980, 1280));
+        addHillPulse(base + hillRange(70, 80), hillRange(56, 68), hillRange(1280, 1580));
+      } else {
+        // OutRun Rolling Hills Triple (crest -> dip -> crest)
+        addHillPulse(base + 8,  hillRange(42, 48), hillRange(1050, 1320));
+        addHillPulse(base + 56, hillRange(40, 46), -hillRange(860, 1140));
+        addHillPulse(base + 102, hillRange(44, 50), hillRange(1120, 1420));
+      }
+    }
+  }
 
   for (let i = 0; i < TOTAL_SEGS; i++) {
     const biomeA = Math.floor(i / SEGS_PER_BIOME) % 4;
@@ -895,16 +963,14 @@ function buildTrack() {
     };
 
     // Flowing OutRun curves (gently eased straight through transition gateways)
+    const cSign = curveSignByBiome[biomeA];
     let curve = 0;
     if (localI >= 16 && localI < 58) {
-      curve = Math.sin(((localI - 16) / 42) * Math.PI) * (biomeA % 2 === 0 ? 1.50 : -1.35);
+      curve = Math.sin(((localI - 16) / 42) * Math.PI) * (biomeA % 2 === 0 ? 1.50 : 1.38) * cSign;
     } else if (localI >= 72 && localI < 114) {
-      curve = Math.sin(((localI - 72) / 42) * Math.PI) * (biomeA % 2 === 0 ? -1.25 : 1.42);
+      curve = Math.sin(((localI - 72) / 42) * Math.PI) * (biomeA % 2 === 0 ? -1.28 : -1.42) * cSign;
     }
-    // Strictly periodic C1-continuous coastal elevation wave across TOTAL_SEGS (zero 639->0 seam!)
-    const flatWeight = 1.0 - vis.pinkRoad;
-    const trackTheta = (i / TOTAL_SEGS) * Math.PI * 2;
-    const hill = (Math.sin(trackTheta * 5) * 195 + Math.sin(trackTheta * 2) * 65) * flatWeight;
+    const hill = elevation[i];
 
     const props = [];
     let hasPalmShadow = false;
@@ -1064,11 +1130,44 @@ function buildTrack() {
       hasPalmShadow
     });
   }
+  let minY = Infinity, maxY = -Infinity;
+  let maxSlope = -Infinity, minSlope = Infinity;
+  let bestUphillSeg = 0, bestDownhillSeg = 0, bestCrestSeg = 0;
   for (let i = 0; i < TOTAL_SEGS; i++) {
-    segments[i].p2.world.y = segments[(i + 1) % TOTAL_SEGS].p1.world.y;
+    const nextI = (i + 1) % TOTAL_SEGS;
+    segments[i].p2.world.y = segments[nextI].p1.world.y;
+    const y = segments[i].p1.world.y;
+    const slope = (segments[i].p2.world.y - y) / SEG_LEN;
+    if (y < minY) minY = y;
+    if (y > maxY) { maxY = y; bestCrestSeg = i; }
+    if (slope > maxSlope) { maxSlope = slope; bestUphillSeg = i; }
+    if (slope < minSlope) { minSlope = slope; bestDownhillSeg = i; }
   }
+  const s639 = (segments[TOTAL_SEGS - 1].p2.world.y - segments[TOTAL_SEGS - 1].p1.world.y) / SEG_LEN;
+  const s0 = (segments[0].p2.world.y - segments[0].p1.world.y) / SEG_LEN;
+  elevationStats = {
+    seed: trackSeed,
+    minY: Math.round(minY),
+    maxY: Math.round(maxY),
+    totalRange: Math.round(maxY - minY),
+    maxSlope: Number(maxSlope.toFixed(3)),
+    minSlope: Number(minSlope.toFixed(3)),
+    bestUphillSeg,
+    bestDownhillSeg,
+    bestCrestSeg,
+    seamDeltaY: Number(Math.abs(segments[TOTAL_SEGS - 1].p2.world.y - segments[0].p1.world.y).toFixed(6)),
+    seamDeltaSlope: Number(Math.abs(s639 - s0).toFixed(4)),
+  };
 }
 buildTrack();
+
+function sampleTrackY(worldZ) {
+  const trackLen = TOTAL_SEGS * SEG_LEN;
+  const wz = ((worldZ % trackLen) + trackLen) % trackLen;
+  const idx = Math.floor(wz / SEG_LEN) % TOTAL_SEGS;
+  const pct = (wz % SEG_LEN) / SEG_LEN;
+  return lerp(segments[idx].p1.world.y, segments[idx].p2.world.y, pct);
+}
 
 // Peaceful multi-color 80s traffic cruise cars (mint green + coral red)
 const traffic = [
@@ -1102,7 +1201,14 @@ const state = {
   posZ: defaultPosZ,
   playerX: 0.0,
   targetX: 0.0,
-  steerTilt: 0.0,
+  steerTilt: initSteerParam === "right" ? 0.68 : (initSteerParam === "left" ? -0.68 : 0.0),
+  roadSlope: 0.0,
+  slopeInit: false,
+  carPitchMode: "flat",
+  carSteerMode: initSteerParam === "right" ? "right" : (initSteerParam === "left" ? "left" : "straight"),
+  carPoseKey: "car-rear|0",
+  prevCarPose: null,
+  carBlend: 1.0,
   baseSpeed: 6200,
   speed: 6200,
   bumpShake: 0.0,
@@ -1674,14 +1780,17 @@ function renderRoadAndCollectSprites(ts, horizonPx) {
   // 7. Player Car Contact Shadow & Wet Crimson Taillight Road Reflection
   const shakeX = state.bumpShake > 0.01 ? Math.sin(state.elapsed * 78) * state.bumpShake * 4.5 : 0;
   const shakeY = state.bumpShake > 0.01 ? Math.cos(state.elapsed * 64) * state.bumpShake * 2.2 : 0;
+  const slopeSuspY = clamp(-state.roadSlope * 10.0, -4.5, 4.5);
   const carCenterX = W * 0.5 + state.steerTilt * 14 + shakeX;
-  const carBaseY = H - 118 + Math.sin(state.elapsed * 16.0) * 1.4 + shakeY;
+  const carBaseY = H - 118 + slopeSuspY + Math.sin(state.elapsed * 16.0) * 1.4 + shakeY;
   const carW = W * 0.52;
 
   ctx.save();
   ctx.fillStyle = `rgba(6, 10, 24, ${(0.56 - ts.tailGlow * 0.1).toFixed(2)})`;
   ctx.beginPath();
-  ctx.ellipse(carCenterX + 8, carBaseY - 4, carW * 0.50, 16, 0, 0, Math.PI * 2);
+  const shadowRx = carW * (0.50 + Math.abs(state.steerTilt) * 0.04);
+  const shadowRy = 16 + clamp(state.roadSlope * 6.0, -2.5, 3.5);
+  ctx.ellipse(carCenterX + 8 - state.steerTilt * 5, carBaseY - 4, shadowRx, shadowRy, 0, 0, Math.PI * 2);
   ctx.fill();
 
   if (ts.tailGlow > 0.18) {
@@ -1834,8 +1943,23 @@ function renderFrame(dt) {
   document.getElementById("timeLabel").textContent = ts.name;
   document.getElementById("biomeLabel").textContent = biome.name;
 
-  const horizonNorm = 0.505;
-  const horizonPx = Math.round(H * (1.0 - horizonNorm));
+  // ---- DYNAMIC OUTRUN HORIZON PITCH (SMOOTHED REAL-TIME ROAD SLOPE) ----
+  const playerWorldZForSlope = (state.posZ + PLAYER_Z_OFFSET) % trackLen;
+  const yAheadSlope = sampleTrackY(playerWorldZForSlope + 4 * SEG_LEN);
+  const yBehindSlope = sampleTrackY(playerWorldZForSlope - 2 * SEG_LEN);
+  const rawSlope = (yAheadSlope - yBehindSlope) / (6 * SEG_LEN);
+  if (lockMode || !state.slopeInit) {
+    state.roadSlope = rawSlope;
+    state.slopeInit = true;
+  } else {
+    state.roadSlope = lerp(state.roadSlope, rawSlope, clamp(dt * 5.2, 0, 1));
+  }
+
+  // Uphill (roadSlope > 0) -> horizon drops down (more sky); Downhill (roadSlope < 0) -> horizon rises (valley opens up!)
+  const horizonShift = clamp(state.roadSlope * 0.21, -0.09, 0.09);
+  const horizonPx = Math.round(H * (1.0 - (0.505 - horizonShift)));
+  const horizonNorm = 1.0 - horizonPx / H;
+  const pitchedSunPos = [ts.sunPos[0], ts.sunPos[1] + (horizonNorm - 0.505)];
 
   // ---- PASS 1: WEBGL2 ATMOSPHERE + VOLUMETRIC CLOUDS + SHIMMERING OCEAN ----
   gl.bindFramebuffer(gl.FRAMEBUFFER, sceneFBO.fbo);
@@ -1853,7 +1977,7 @@ function renderFrame(dt) {
   gl.uniform3fv(gl.getUniformLocation(progAtmos, "uCloudLit"), ts.cloudLit);
   gl.uniform3fv(gl.getUniformLocation(progAtmos, "uCloudShade"), ts.cloudShade);
   gl.uniform1f(gl.getUniformLocation(progAtmos, "uCloudDensity"), ts.cloudDensity);
-  gl.uniform2fv(gl.getUniformLocation(progAtmos, "uSunPos"), ts.sunPos);
+  gl.uniform2fv(gl.getUniformLocation(progAtmos, "uSunPos"), pitchedSunPos);
   gl.uniform3fv(gl.getUniformLocation(progAtmos, "uSunCol"), ts.sunCol);
   gl.uniform1f(gl.getUniformLocation(progAtmos, "uSunSize"), ts.sunSize);
   gl.uniform1f(gl.getUniformLocation(progAtmos, "uSunGlow"), ts.sunGlow);
@@ -1922,15 +2046,18 @@ function renderFrame(dt) {
     const sx = lerp(seg.p1.screen.x, seg.p2.screen.x, tcPct);
     const sy = lerp(seg.p1.screen.y, seg.p2.screen.y, tcPct);
     const sw = lerp(seg.p1.screen.w, seg.p2.screen.w, tcPct);
+    const tcSlope = (seg.p2.world.y - seg.p1.world.y) / SEG_LEN;
+    const slopeScaleY = clamp(1.0 - tcSlope * 0.28, 0.84, 1.18);
     const tw = sw * 0.52;
-    const th = tw * (sp.h / sp.w);
+    const th = tw * (sp.h / sp.w) * slopeScaleY;
     if (tw < 4 || th < 4) return;
     const tx = sx + tc.offset * sw - tw * 0.5;
     const ty = sy - th + 2;
     drawGLSprite(sp.tex, tx, ty, tw, th, ts.spriteTint, alpha, 0.0, false, false, seg.clipY);
-    if (ts.tailGlow > 0.25 && tw > 18) {
-      drawGLGlow(tx + tw * 0.22, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9 * alpha);
-      drawGLGlow(tx + tw * 0.78, ty + th * 0.62, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9 * alpha);
+    const glowY = ty + th * 0.62;
+    if (ts.tailGlow > 0.25 && tw > 18 && glowY < seg.clipY) {
+      drawGLGlow(tx + tw * 0.22, glowY, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9 * alpha);
+      drawGLGlow(tx + tw * 0.78, glowY, tw * 0.14, th * 0.14, [1.0, 0.22, 0.18], ts.tailGlow * 0.9 * alpha);
     }
   };
 
@@ -2007,28 +2134,106 @@ function renderFrame(dt) {
     }
   }
 
-  // ---- PASS 2D: PLAYER WHITE CONVERTIBLE + EMISSIVE TAILLIGHT BLOOM ----
-  const carSp = sprites["car-rear"];
-  if (carSp) {
-    const ch = carW * (carSp.h / carSp.w);
-    const cx = carCenterX - carW * 0.5;
-    const cy = carBaseY - ch;
-    const carTint = [
-      lerp(1.0, ts.spriteTint[0], 0.72),
-      lerp(1.0, ts.spriteTint[1], 0.72),
-      lerp(1.0, ts.spriteTint[2], 0.72)
-    ];
-    drawGLSprite(carSp.tex, cx, cy, carW, ch, carTint, 1.0, 0.0, false, false, H);
+  // ---- PASS 2D: PLAYER WHITE CONVERTIBLE (MULTI-ANGLE SLOPE & STEERING) + EMISSIVE TAILLIGHT BLOOM ----
+  // Hysteresis on pitch & steering prevents chatter at threshold boundaries
+  if (lockMode) {
+    state.carPitchMode = state.roadSlope > 0.08 ? "uphill" : (state.roadSlope < -0.08 ? "downhill" : "flat");
+    state.carSteerMode = state.steerTilt > 0.20 ? "right" : (state.steerTilt < -0.20 ? "left" : "straight");
+  } else {
+    if (state.carPitchMode === "uphill") {
+      if (state.roadSlope < 0.065) state.carPitchMode = state.roadSlope < -0.105 ? "downhill" : "flat";
+    } else if (state.carPitchMode === "downhill") {
+      if (state.roadSlope > -0.065) state.carPitchMode = state.roadSlope > 0.105 ? "uphill" : "flat";
+    } else {
+      if (state.roadSlope > 0.105) state.carPitchMode = "uphill";
+      else if (state.roadSlope < -0.105) state.carPitchMode = "downhill";
+    }
+
+    if (state.carSteerMode === "right") {
+      if (state.steerTilt < 0.14) state.carSteerMode = state.steerTilt < -0.24 ? "left" : "straight";
+    } else if (state.carSteerMode === "left") {
+      if (state.steerTilt > -0.14) state.carSteerMode = state.steerTilt > 0.24 ? "right" : "straight";
+    } else {
+      if (state.steerTilt > 0.24) state.carSteerMode = "right";
+      else if (state.steerTilt < -0.24) state.carSteerMode = "left";
+    }
+  }
+
+  let targetCarName = "car-rear";
+  let targetFlipX = false;
+  if (state.carSteerMode !== "straight" && (state.carPitchMode === "flat" || Math.abs(state.steerTilt) > 0.42)) {
+    targetCarName = "player-car-turn-right";
+    targetFlipX = (state.carSteerMode === "left");
+  } else if (state.carPitchMode === "uphill") {
+    targetCarName = "player-car-uphill";
+  } else if (state.carPitchMode === "downhill") {
+    targetCarName = "player-car-downhill";
+  }
+
+  const nextPoseKey = targetCarName + "|" + (targetFlipX ? "1" : "0");
+  if (nextPoseKey !== state.carPoseKey) {
+    const [prevName, prevFlip] = state.carPoseKey.split("|");
+    state.prevCarPose = { name: prevName, flipX: prevFlip === "1" };
+    state.carPoseKey = nextPoseKey;
+    state.carBlend = lockMode ? 1.0 : 0.0;
+  } else if (state.carBlend < 1.0) {
+    state.carBlend = lockMode ? 1.0 : Math.min(1.0, state.carBlend + dt * 8.5);
+  }
+
+  const baseCarRefW = sprites["car-rear"] ? sprites["car-rear"].w : 240;
+  const carTint = [
+    lerp(1.0, ts.spriteTint[0], 0.72),
+    lerp(1.0, ts.spriteTint[1], 0.72),
+    lerp(1.0, ts.spriteTint[2], 0.72)
+  ];
+
+  const drawPlayerPose = (spriteName, flipX, alpha) => {
+    const sp = sprites[spriteName] || sprites["car-rear"];
+    if (!sp || alpha <= 0.01) return;
+    // Slight vertical pitch modulation when turning on a slope
+    const pitchSquash = spriteName === "player-car-turn-right"
+      ? clamp(1.0 - state.roadSlope * 0.22, 0.90, 1.12)
+      : 1.0;
+    const drawW = carW * (sp.w / baseCarRefW);
+    const drawH = carW * (sp.h / baseCarRefW) * pitchSquash;
+    const cx = carCenterX - drawW * 0.5;
+    const cy = carBaseY - drawH;
+    drawGLSprite(sp.tex, cx, cy, drawW, drawH, carTint, alpha, 0.0, flipX, false, H);
 
     if (ts.tailGlow > 0.05) {
-      const ly = cy + ch * 0.565;
-      const lxL = cx + carW * 0.175;
-      const lxR = cx + carW * 0.825;
-      drawGLGlow(lxL, ly, carW * 0.16, ch * 0.12, [1.0, 0.20, 0.14], ts.tailGlow * 1.45);
-      drawGLGlow(lxR, ly, carW * 0.16, ch * 0.12, [1.0, 0.20, 0.14], ts.tailGlow * 1.45);
-      drawGLGlow(lxL, ly, carW * 0.085, ch * 0.045, [1.0, 0.76, 0.46], ts.tailGlow * 1.05);
-      drawGLGlow(lxR, ly, carW * 0.085, ch * 0.045, [1.0, 0.76, 0.46], ts.tailGlow * 1.05);
+      let lxL, lyL, lxR, lyR;
+      if (spriteName === "player-car-uphill") {
+        lxL = cx + drawW * 0.18; lyL = cy + drawH * 0.48;
+        lxR = cx + drawW * 0.82; lyR = lyL;
+      } else if (spriteName === "player-car-downhill") {
+        lxL = cx + drawW * 0.17; lyL = cy + drawH * 0.67;
+        lxR = cx + drawW * 0.83; lyR = lyL;
+      } else if (spriteName === "player-car-turn-right") {
+        if (!flipX) {
+          lxL = cx + drawW * 0.41; lyL = cy + drawH * 0.55;
+          lxR = cx + drawW * 0.87; lyR = cy + drawH * 0.51;
+        } else {
+          lxL = cx + drawW * 0.13; lyL = cy + drawH * 0.51;
+          lxR = cx + drawW * 0.59; lyR = cy + drawH * 0.55;
+        }
+      } else {
+        lxL = cx + drawW * 0.175; lyL = cy + drawH * 0.565;
+        lxR = cx + drawW * 0.825; lyR = lyL;
+      }
+      const gAlpha = ts.tailGlow * alpha;
+      drawGLGlow(lxL, lyL, drawW * 0.15, drawH * 0.12, [1.0, 0.20, 0.14], gAlpha * 1.45);
+      drawGLGlow(lxR, lyR, drawW * 0.15, drawH * 0.12, [1.0, 0.20, 0.14], gAlpha * 1.45);
+      drawGLGlow(lxL, lyL, drawW * 0.08, drawH * 0.045, [1.0, 0.76, 0.46], gAlpha * 1.05);
+      drawGLGlow(lxR, lyR, drawW * 0.08, drawH * 0.045, [1.0, 0.76, 0.46], gAlpha * 1.05);
     }
+  };
+
+  if (state.carBlend < 0.99 && state.prevCarPose) {
+    const b = smoothstep(0.0, 1.0, state.carBlend);
+    drawPlayerPose(state.prevCarPose.name, state.prevCarPose.flipX, 1.0 - b);
+    drawPlayerPose(targetCarName, targetFlipX, b);
+  } else {
+    drawPlayerPose(targetCarName, targetFlipX, 1.0);
   }
 
   // ---- PASS 2E: OVERTAKEN NPC TRAFFIC CARS (BEHIND PLAYER CAR, CLOSER TO CAMERA) ----
@@ -2094,6 +2299,9 @@ window.__citypop = {
   webgl2: true,
   renderer: gl.getParameter(gl.RENDERER),
   glVersion: gl.getParameter(gl.VERSION),
+  trackSeed,
+  elevationStats,
+  sampleTrackY,
   state,
   traffic,
   PLAYER_Z_OFFSET,
